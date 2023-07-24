@@ -239,7 +239,10 @@ class OpenIDConnectSettingsForm extends ConfigFormBase {
 
     $role_mappings = [];
     foreach ($form_state->getValue('role_mappings') as $role => $mapping) {
-      $role_mappings[$role] = array_values(array_filter(str_getcsv($mapping, ' ')));
+      $values = array_values(array_filter(str_getcsv($mapping, ' ')));
+      if (!empty($values)) {
+        $role_mappings[$role] = $values;
+      }
     }
 
     $this->config('openid_connect.settings')
