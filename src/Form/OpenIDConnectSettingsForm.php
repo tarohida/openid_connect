@@ -199,7 +199,7 @@ class OpenIDConnectSettingsForm extends ConfigFormBase {
 
     foreach ($roles as $role_id => $role) {
       $default = '';
-      if (is_array($role_mappings[$role_id])) {
+      if (isset($role_mappings[$role_id]) && is_array($role_mappings[$role_id])) {
         // Surround any mappings with spaces with double quotes.
         foreach ($role_mappings[$role_id] as $key => $mapping) {
           if (strpos($mapping, ' ') !== FALSE) {

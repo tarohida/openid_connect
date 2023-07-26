@@ -707,7 +707,7 @@ class OpenIDConnect {
 
     // Map groups to Drupal roles.
     if (isset($userinfo['groups'])) {
-      $role_mappings = $this->configFactory->get('openid_connect.settings')->get('role_mappings');
+      $role_mappings = $this->configFactory->get('openid_connect.settings')->get('role_mappings') ?? [];
       foreach ($role_mappings as $role => $mappings) {
         if (!empty(array_intersect($mappings, $userinfo['groups']))) {
           // User has a mapped role. Add it to their account.
