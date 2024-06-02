@@ -174,7 +174,7 @@ class OpenIDConnect {
     LoggerChannelFactoryInterface $logger,
     FileSystemInterface $fileSystem,
     OpenIDConnectSessionInterface $session,
-    FileRepositoryInterface $fileRepository
+    FileRepositoryInterface $fileRepository,
   ) {
     $this->configFactory = $config_factory;
     $this->authmap = $authmap;

@@ -1,37 +1,37 @@
 <?php
 
-declare(strict_types = 1);
+declare(strict_types=1);
 
 namespace Drupal\Tests\openid_connect\Unit;
 
 use Drupal\Component\Serialization\Json;
 use Drupal\Core\Config\ConfigFactoryInterface;
+use Drupal\Core\Config\ImmutableConfig;
+use Drupal\Core\DependencyInjection\ContainerBuilder;
 use Drupal\Core\Entity\EntityFieldManagerInterface;
+use Drupal\Core\Entity\EntityStorageInterface;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
+use Drupal\Core\Entity\EntityTypeRepositoryInterface;
 use Drupal\Core\Extension\ModuleHandler;
+use Drupal\Core\Field\FieldDefinitionInterface;
+use Drupal\Core\Field\FieldItemListInterface;
+use Drupal\Core\File\FileSystemInterface;
 use Drupal\Core\Logger\LoggerChannelFactoryInterface;
+use Drupal\Core\Logger\LoggerChannelInterface;
 use Drupal\Core\Messenger\MessengerInterface;
 use Drupal\Core\Session\AccountProxyInterface;
 use Drupal\externalauth\AuthmapInterface;
 use Drupal\externalauth\ExternalAuthInterface;
+use Drupal\file\Entity\File;
 use Drupal\file\FileRepositoryInterface;
+use Drupal\openid_connect\OpenIDConnect;
 use Drupal\openid_connect\OpenIDConnectClientEntityInterface;
 use Drupal\openid_connect\OpenIDConnectSessionInterface;
 use Drupal\openid_connect\Plugin\OpenIDConnectClientInterface;
 use Drupal\Tests\UnitTestCase;
 use Drupal\user\Entity\User;
 use Drupal\user\UserDataInterface;
-use Drupal\openid_connect\OpenIDConnect;
-use Drupal\Core\Entity\EntityStorageInterface;
 use Drupal\user\UserInterface;
-use Drupal\Core\Config\ImmutableConfig;
-use Drupal\Core\Logger\LoggerChannelInterface;
-use Drupal\Core\DependencyInjection\ContainerBuilder;
-use Drupal\Core\Field\FieldDefinitionInterface;
-use Drupal\Core\Entity\EntityTypeRepositoryInterface;
-use Drupal\file\Entity\File;
-use Drupal\Core\Field\FieldItemListInterface;
-use Drupal\Core\File\FileSystemInterface;
 use Psr\Log\InvalidArgumentException;
 
 /**
@@ -317,7 +317,7 @@ class OpenIDConnectTest extends UnitTestCase {
     ?MockObject $account,
     bool $hasPermission,
     array $connectedAccounts,
-    bool $expectedResult
+    bool $expectedResult,
   ): void {
     if (empty($account)) {
       $this->currentUser->expects($this->once())
@@ -401,7 +401,7 @@ class OpenIDConnectTest extends UnitTestCase {
     array $userinfo,
     string $client_name,
     int $status,
-    bool $duplicate
+    bool $duplicate,
   ): void {
     // Mock the expected username.
     $expectedUserName = 'oidc_' . $client_name . '_' . md5($sub);
@@ -506,7 +506,7 @@ class OpenIDConnectTest extends UnitTestCase {
     $userData,
     array $userInfo,
     bool $preAuthorize,
-    bool $accountExists
+    bool $accountExists,
   ): void {
     $clientId = $this->randomMachineName();
 
@@ -948,7 +948,7 @@ class OpenIDConnectTest extends UnitTestCase {
     array $tokens,
     array $userData,
     array $userInfo,
-    bool $expectedResult
+    bool $expectedResult,
   ): void {
     $pluginId = $this->randomMachineName();
     $clientId = $this->randomMachineName();
