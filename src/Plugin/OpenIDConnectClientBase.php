@@ -404,9 +404,6 @@ abstract class OpenIDConnectClientBase extends PluginBase implements OpenIDConne
       $response = $this->httpClient->get($endpoints['userinfo'], $request_options);
       $userinfo = Json::decode((string) $response->getBody());
 
-      $this->loggerFactory->get('openid_connect_' . $this->pluginId)->debug('Response from userinfo endpoint: @userinfo',
-        ['@userinfo' => print_r($userinfo, TRUE)]);
-
       return (is_array($userinfo)) ? $userinfo : NULL;
     }
     catch (\Exception $e) {
