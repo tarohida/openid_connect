@@ -500,7 +500,7 @@ class OpenIDConnect {
    * @return bool
    *   TRUE if access is granted, FALSE otherwise.
    */
-  public function hasSetPasswordAccess(AccountInterface $account = NULL): bool {
+  public function hasSetPasswordAccess(?AccountInterface $account = NULL): bool {
     if (empty($account)) {
       $account = $this->currentUser;
     }
@@ -655,8 +655,7 @@ class OpenIDConnect {
 
                 $file = $this->fileRepository->writeData(
                   $data,
-                  "public://user-picture-{$account->id()}-{$basename}",
-                  FileSystemInterface::EXISTS_RENAME
+                  "public://user-picture-{$account->id()}-{$basename}"
                 );
 
                 // Cleanup the old file.
