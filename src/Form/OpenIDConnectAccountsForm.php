@@ -168,7 +168,7 @@ class OpenIDConnectAccountsForm extends FormBase {
    * {@inheritdoc}
    */
   public function submitForm(array &$form, FormStateInterface $form_state) {
-    if ($this->currentUser->id() !== $form_state->get('account')->id()) {
+    if (!$this->access($this->currentUser)->isAllowed()) {
       $this->messenger()->addError($this->t("You cannot connect another user's account."));
       return;
     }
@@ -206,6 +206,10 @@ class OpenIDConnectAccountsForm extends FormBase {
    */
   public function access(AccountInterface $user): AccessResultInterface {
     if ($this->currentUser->hasPermission('administer users')) {
+      return AccessResult::allowed();
+    }
+
+    if ($this->currentUser->hasPermission('disconnect openid connected accounts')) {
       return AccessResult::allowed();
     }
 
