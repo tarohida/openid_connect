@@ -595,14 +595,14 @@ class OpenIDConnectTest extends UnitTestCase {
             $immutableConfig = $this
               ->createMock(ImmutableConfig::class);
 
-            $immutableConfig->expects($this->exactly(2))
+            $immutableConfig->expects($this->atLeastOnce())
               ->method('get')
               ->willReturnMap([
                 ['always_save_userinfo', TRUE],
                 ['userinfo_mappings', ['mail', 'name']]
               ]);
 
-            $this->configFactory->expects($this->exactly(2))
+            $this->configFactory->expects($this->atLeastOnce())
               ->method('get')
               ->with('openid_connect.settings')
               ->willReturn($immutableConfig);
@@ -1263,6 +1263,108 @@ class OpenIDConnectTest extends UnitTestCase {
           'field_image_exception' => new \stdClass(),
           'email' => 'valid@email.com',
         ], TRUE,
+      ],
+    ];
+  }
+
+  /**
+   * Test the saveUserinfo method.
+   *
+   * @param array $userinfo
+   *   The mocked userinfo array.
+   * @param array $mappings
+   *   The configured role mappings.
+   * @param array $add
+   *   The roles expected to be added.
+   * @param array $remove
+   *   The roles expected to be removed.
+   *
+   * @dataProvider dataProviderForTestRoleMappings
+   */
+  public function testRoleMappings(array $userinfo, array $mappings, array $add, array $remove): void {
+    $account = $this->createMock(UserInterface::class);
+    $this->entityFieldManager->expects($this->once())
+      ->method('getFieldDefinitions')
+      ->with('user', 'user')
+      ->willReturn([]);
+
+    $config = $this->createMock(ImmutableConfig::class);
+    $config->expects($this->any())
+      ->method('get')
+      ->with('role_mappings')
+      ->willReturn($mappings);
+
+    $this->configFactory->expects($this->any())
+      ->method('get')
+      ->with('openid_connect.settings')
+      ->willReturn($config);
+
+    $add_matcher = $this->exactly(count($add));
+    $account->expects($add_matcher)
+      ->method('addRole')
+      ->willReturnCallback(function (string $param) use ($add, $add_matcher) {
+        $this->assertSame($param, $add[$add_matcher->numberOfInvocations() - 1]);
+      });
+
+    $remove_matcher = $this->exactly(count($remove));
+    $account->expects($remove_matcher)
+      ->method('removeRole')
+      ->willReturnCallback(function (string $param) use ($remove, $remove_matcher) {
+        $this->assertSame($param, $remove[$remove_matcher->numberOfInvocations() - 1]);
+      });
+
+    $this->openIdConnect->saveUserinfo($account, ['userinfo' => $userinfo]);
+  }
+
+  /**
+   * Data provider for the testRoleMappings method.
+   *
+   * @return array|array[]
+   *   Array of parameters to pass to testRoleMappings().
+   */
+  public function dataProviderForTestRoleMappings(): array {
+    return [
+      'add groupX, remove groupY' => [
+        'userinfo' => [
+          'groups' => ['groupX'],
+        ],
+        'mappings' => [
+          'role1' => ['groupX'],
+          'role2' => ['groupY'],
+        ],
+        'add' => ['role1'],
+        'remove' => ['role2'],
+      ],
+      'add groupX, groupY' => [
+        'userinfo' => [
+          'groups' => ['groupX', 'groupY'],
+        ],
+        'mappings' => [
+          'role1' => ['groupX'],
+          'role2' => ['groupY'],
+        ],
+        'add' => ['role1', 'role2'],
+        'remove' => [],
+      ],
+      'remove groupX, groupY' => [
+        'userinfo' => [
+          'groups' => [],
+        ],
+        'mappings' => [
+          'role1' => ['groupX'],
+          'role2' => ['groupY'],
+        ],
+        'add' => [],
+        'remove' => ['role1', 'role2'],
+      ],
+      'remove all groups when no groups in userinfo' => [
+        'userinfo' => [],
+        'mappings' => [
+          'role1' => ['groupX'],
+          'role2' => ['groupY'],
+        ],
+        'add' => [],
+        'remove' => ['role1', 'role2'],
       ],
     ];
   }
