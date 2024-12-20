@@ -102,6 +102,44 @@ interface OpenIDConnectSessionInterface extends ContainerInjectionInterface {
   public function saveAccessToken(string $token);
 
   /**
+   * Get the refresh token from the session.
+   *
+   * @param bool $clear
+   *   The value is cleared from the session, if this is set to TRUE.
+   *
+   * @return string|null
+   *   The refresh token.
+   */
+  public function retrieveRefreshToken(bool $clear = FALSE): ?string;
+
+  /**
+   * Save the refresh token in the session.
+   *
+   * @param string $token
+   *   The refresh token.
+   */
+  public function saveRefreshToken(string $token);
+
+  /**
+   * Get the token expire timestamp from the session.
+   *
+   * @param bool $clear
+   *   The value is cleared from the session, if this is set to TRUE.
+   *
+   * @return int|null
+   *   The token expire timestamp.
+   */
+  public function retrieveExpireToken(bool $clear = FALSE): ?int;
+
+  /**
+   * Save the token expire timestamp in the session.
+   *
+   * @param int $timestamp
+   *   The token expire timestamp.
+   */
+  public function saveExpireToken(int $timestamp);
+
+  /**
    * Get the state token from the session.
    *
    * @param bool $clear

@@ -192,6 +192,42 @@ class OpenIDConnectSession implements OpenIDConnectSessionInterface {
   /**
    * {@inheritdoc}
    */
+  public function retrieveRefreshToken(bool $clear = FALSE) : ?string {
+    $ret = $this->session->get('openid_connect_refresh');
+    if ($clear) {
+      $this->session->remove('openid_connect_refresh');
+    }
+    return $ret;
+  }
+
+  /**
+   * {@inheritdoc}
+   */
+  public function saveRefreshToken(string $token) {
+    $this->session->set('openid_connect_refresh', $token);
+  }
+
+  /**
+   * {@inheritdoc}
+   */
+  public function retrieveExpireToken(bool $clear = FALSE) : ?int {
+    $ret = $this->session->get('openid_connect_expire');
+    if ($clear) {
+      $this->session->remove('openid_connect_expire');
+    }
+    return $ret;
+  }
+
+  /**
+   * {@inheritdoc}
+   */
+  public function saveExpireToken(int $timestamp) {
+    $this->session->set('openid_connect_expire', $timestamp);
+  }
+
+  /**
+   * {@inheritdoc}
+   */
   public function retrieveStateToken(bool $clear = TRUE) : ?string {
     $ret = $this->session->get('openid_connect_state');
     if ($clear) {

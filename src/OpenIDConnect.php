@@ -431,6 +431,12 @@ class OpenIDConnect {
     if (isset($tokens['access_token'])) {
       $this->session->saveAccessToken($tokens['access_token']);
     }
+    if (isset($tokens['refresh_token'])) {
+      $this->session->saveRefreshToken($tokens['refresh_token']);
+    }
+    if (isset($tokens['expire'])) {
+      $this->session->saveExpireToken($tokens['expire']);
+    }
 
     $this->moduleHandler
       ->invokeAll('openid_connect_post_authorize', [$account, $context]);
