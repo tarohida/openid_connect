@@ -146,7 +146,7 @@ class OpenIDConnectSession implements OpenIDConnectSessionInterface {
   /**
    * {@inheritdoc}
    */
-  public function saveOp(string $op, int $uid = NULL) {
+  public function saveOp(string $op, ?int $uid = NULL) {
     $this->session->set('openid_connect_op', $op);
     if (isset($uid)) {
       $this->session->set('openid_connect_uid', $uid);

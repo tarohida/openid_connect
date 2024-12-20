@@ -106,7 +106,7 @@ class OpenIDConnectAccountsForm extends FormBase {
   /**
    * {@inheritdoc}
    */
-  public function buildForm(array $form, FormStateInterface $form_state, AccountInterface $user = NULL): array {
+  public function buildForm(array $form, FormStateInterface $form_state, ?AccountInterface $user = NULL): array {
     $form_state->set('account', $user);
 
     /** @var \Drupal\openid_connect\OpenIDConnectClientEntityInterface[] $clients */

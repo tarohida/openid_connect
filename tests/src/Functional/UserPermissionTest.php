@@ -33,13 +33,13 @@ class UserPermissionTest extends BrowserTestBase {
     $account = $this->createUser([]);
     $target = $this->createUser([]);
 
-    // Login and confirm the account can access the target user's connected accounts page.
+    // Login and confirm the account can access the target
+    // user's connected accounts page.
     $this->drupalLogin($account);
     $this->drupalGet("/user/{$target->id()}/connected-accounts");
     $this->assertSession()
       ->statusCodeEquals(403);
   }
-
 
   /**
    * Test the `disconnect openid connected accounts` permission.
@@ -48,7 +48,8 @@ class UserPermissionTest extends BrowserTestBase {
     $account = $this->createUser(['disconnect openid connected accounts']);
     $target = $this->createUser([]);
 
-    // Login and confirm the account can access the target user's connected accounts page.
+    // Login and confirm the account can access
+    // the target user's connected accounts page.
     $this->drupalLogin($account);
     $this->drupalGet("/user/{$target->id()}/connected-accounts");
     $this->assertSession()

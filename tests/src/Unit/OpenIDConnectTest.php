@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Drupal\Tests\openid_connect\Unit;
 
 use Drupal\Component\Serialization\Json;
+use Drupal\Component\Utility\EmailValidator;
 use Drupal\Core\Config\ConfigFactoryInterface;
 use Drupal\Core\Config\ImmutableConfig;
 use Drupal\Core\DependencyInjection\ContainerBuilder;
@@ -33,6 +34,7 @@ use Drupal\TestTools\Random;
 use Drupal\user\Entity\User;
 use Drupal\user\UserDataInterface;
 use Drupal\user\UserInterface;
+use PHPUnit\Framework\MockObject\Rule\InvokedCount;
 use Psr\Log\InvalidArgumentException;
 
 /**
@@ -208,10 +210,7 @@ class OpenIDConnectTest extends UnitTestCase {
     $this->userData = $this
       ->createMock(UserDataInterface::class);
 
-    $emailValidator = $this
-      ->getMockBuilder('\Drupal\Component\Utility\EmailValidator')
-      ->addMethods([]);
-    $this->emailValidator = $emailValidator->getMock();
+    $this->emailValidator = $this->createMock(EmailValidator::class);
 
     $this->messenger = $this
       ->createMock(MessengerInterface::class);
@@ -458,7 +457,7 @@ class OpenIDConnectTest extends UnitTestCase {
   }
 
   /**
-   * Test coverate for the completeAuthorization() method.
+   * Test coverage for the completeAuthorization() method.
    *
    * @param bool $authenticated
    *   Should the user be authenticated.
@@ -471,7 +470,7 @@ class OpenIDConnectTest extends UnitTestCase {
    * @param array $userInfo
    *   The user info array.
    * @param bool $preAuthorize
-   *   Whether to preauthorize or not.
+   *   Whether to pre-authorize or not.
    * @param bool $accountExists
    *   Does the account already exist.
    *
@@ -562,7 +561,7 @@ class OpenIDConnectTest extends UnitTestCase {
           $this->oidcLogger->expects($this->once())
             ->method('error')
             ->with(
-              'No e-mail address provided by @provider',
+              'No email address provided by @provider',
               ['@provider' => $clientId]
             );
         }
@@ -599,7 +598,7 @@ class OpenIDConnectTest extends UnitTestCase {
               ->method('get')
               ->willReturnMap([
                 ['always_save_userinfo', TRUE],
-                ['userinfo_mappings', ['mail', 'name']]
+                ['userinfo_mappings', ['mail', 'name']],
               ]);
 
             $this->configFactory->expects($this->atLeastOnce())
@@ -634,6 +633,11 @@ class OpenIDConnectTest extends UnitTestCase {
               ->method('loadByProperties')
               ->with(['mail' => $userInfo['email']])
               ->willReturn([$account]);
+
+            $this->emailValidator->expects($this->once())
+              ->method('isValid')
+              ->with($userInfo['email'])
+              ->willReturn(TRUE);
 
             $immutableConfig = $this
               ->createMock(ImmutableConfig::class);
@@ -724,7 +728,7 @@ class OpenIDConnectTest extends UnitTestCase {
               ->willReturnMap([
                 ['connect_existing_users', $ret],
                 ['override_registration_settings', $ret],
-                ['userinfo_mappings', ['mail' => 'mail']]
+                ['userinfo_mappings', ['mail' => 'mail']],
               ]);
 
             $this->configFactory->expects($this->any())
@@ -903,7 +907,7 @@ class OpenIDConnectTest extends UnitTestCase {
    * @param array $userData
    *   The user data array.
    * @param array $userInfo
-   *   The user infor array.
+   *   The user info array.
    * @param bool $expectedResult
    *   The expected result of the method.
    *
@@ -964,7 +968,7 @@ class OpenIDConnectTest extends UnitTestCase {
         $this->oidcLogger->expects($this->once())
           ->method('error')
           ->with(
-            'No e-mail address provided by @provider',
+            'No email address provided by @provider',
             ['@provider' => $clientId]
           );
       }
@@ -1303,17 +1307,36 @@ class OpenIDConnectTest extends UnitTestCase {
     $account->expects($add_matcher)
       ->method('addRole')
       ->willReturnCallback(function (string $param) use ($add, $add_matcher) {
-        $this->assertSame($param, $add[$add_matcher->numberOfInvocations() - 1]);
+        $this->assertSame($param, $add[$this->getInvocationCountHelper($add_matcher) - 1]);
       });
 
     $remove_matcher = $this->exactly(count($remove));
     $account->expects($remove_matcher)
       ->method('removeRole')
       ->willReturnCallback(function (string $param) use ($remove, $remove_matcher) {
-        $this->assertSame($param, $remove[$remove_matcher->numberOfInvocations() - 1]);
+        $this->assertSame($param, $remove[$this->getInvocationCountHelper($remove_matcher) - 1]);
       });
 
     $this->openIdConnect->saveUserinfo($account, ['userinfo' => $userinfo]);
+  }
+
+  /**
+   * Helper to determine the number of invocations.
+   *
+   * @param \PHPUnit\Framework\MockObject\Rule\InvokedCount $count
+   *   The invoked count object.
+   *
+   * @return int
+   *   The number of invocations.
+   */
+  private function getInvocationCountHelper(InvokedCount $count): int {
+    if (method_exists($count, 'getInvocationCount')) {
+      // @todo Remove this once we drop support for Drupal ^10.
+      trigger_deprecation('openid_connect', '3.x', 'The method InvocationMocker::getInvocationCount() is deprecated. Use numberOfInvocations() instead.');
+      return $count->getInvocationCount();
+    }
+
+    return $count->numberOfInvocations();
   }
 
   /**

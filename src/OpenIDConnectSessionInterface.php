@@ -61,7 +61,7 @@ interface OpenIDConnectSessionInterface extends ContainerInjectionInterface {
    * @param int|null $uid
    *   The user ID.
    */
-  public function saveOp(string $op, int $uid = NULL);
+  public function saveOp(string $op, ?int $uid = NULL);
 
   /**
    * Get the id token from the session.

@@ -271,7 +271,7 @@ class OpenIDConnect {
     }
 
     if ($userinfo && empty($userinfo['email'])) {
-      $this->logger->error('No e-mail address provided by @provider', ['@provider' => $provider]);
+      $this->logger->error('No email address provided by @provider', ['@provider' => $provider]);
       return FALSE;
     }
 
@@ -353,16 +353,16 @@ class OpenIDConnect {
       }
     }
     else {
-      // Check whether the e-mail address is valid.
+      // Check whether the email address is valid.
       $email = $context['userinfo']['email'] ?? '';
       if (!$this->emailValidator->isValid($email)) {
-        $this->messenger->addError($this->t('The e-mail address is not valid: @email', [
+        $this->messenger->addError($this->t('The email address is not valid: @email', [
           '@email' => $email,
         ]));
         return FALSE;
       }
 
-      // Check whether there is an e-mail address conflict.
+      // Check whether there is an email address conflict.
       $accounts = $this->userStorage->loadByProperties([
         'mail' => $email,
       ]);
@@ -375,7 +375,7 @@ class OpenIDConnect {
           $this->externalAuth->linkExistingAccount($context['sub'], 'openid_connect.' . $client->id(), $account);
         }
         else {
-          $this->messenger->addError($this->t('The e-mail address is already taken: @email', ['@email' => $email]));
+          $this->messenger->addError($this->t('The email address is already taken: @email', ['@email' => $email]));
           return FALSE;
         }
       }
