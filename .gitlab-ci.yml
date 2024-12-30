@@ -60,3 +60,7 @@ variables:
   OPT_IN_TEST_NEXT_MAJOR: 1
   OPT_IN_TEST_PREVIOUS_MINOR: 1
   OPT_IN_TEST_PREVIOUS_MAJOR: 1
+
+phpunit (max PHP version):
+  # Allow failures for the next major php version.
+  allow_failure: true
