@@ -51,7 +51,7 @@ class OpenIdConnectUpdateSettingsTest extends UpdatePathTestBase {
   }
 
   /**
-   * @covers \openid_connect_30002()
+   * @covers openid_connect_update_30002
    */
   public function testUpdateHookN(): void {
     $old_settings = \Drupal::config('openid_connect.settings');

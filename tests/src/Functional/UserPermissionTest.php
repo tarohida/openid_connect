@@ -149,7 +149,7 @@ class UserPermissionTest extends BrowserTestBase {
    * @return array[]
    *   Parameters for the testDisconnectFormSubmissionsForOthers test.
    */
-  public function dataProviderForTestDisconnectFormSubmissionsForOthers(): array {
+  public static function dataProviderForTestDisconnectFormSubmissionsForOthers(): array {
     return [
       'administer openid connect clients permission' => ['administer openid connect clients', FALSE],
       'disconnect openid connected accounts permission' => ['disconnect openid connected accounts', TRUE],
@@ -207,7 +207,7 @@ class UserPermissionTest extends BrowserTestBase {
    * @return array[]
    *   Parameters for the testDisconnectFormSubmissionsForOthers test.
    */
-  public function dataProviderForTestDisconnectFormSubmissionsForSelf(): array {
+  public static function dataProviderForTestDisconnectFormSubmissionsForSelf(): array {
     return [
       'administer openid connect clients permission' => ['administer openid connect clients', FALSE],
       'disconnect openid connected accounts permission' => ['disconnect openid connected accounts', TRUE],

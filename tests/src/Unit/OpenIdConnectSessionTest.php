@@ -248,7 +248,7 @@ class OpenIdConnectSessionTest extends UnitTestCase {
    * @return array
    *   An array of test cases.
    */
-  public function dataProviderForRetrievalMethods(): array {
+  public static function dataProviderForRetrievalMethods(): array {
     return [
       'Clear the value' => [TRUE],
       'Do not clear the value' => [FALSE],
