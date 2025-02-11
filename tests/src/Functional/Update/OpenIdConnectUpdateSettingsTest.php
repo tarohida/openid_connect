@@ -38,6 +38,7 @@ class OpenIdConnectUpdateSettingsTest extends UpdatePathTestBase {
   protected static $modules = [
     'externalauth',
     'file',
+    'openid_connect',
   ];
 
   /**
@@ -45,8 +46,7 @@ class OpenIdConnectUpdateSettingsTest extends UpdatePathTestBase {
    */
   protected function setDatabaseDumpFiles(): void {
     $this->databaseDumpFiles = [
-      $this->root . '/core/modules/system/tests/fixtures/update/drupal-10.3.0.filled.standard.php.gz',
-      __DIR__ . '/../../../fixtures/update/openid_connect_30001.php',
+      __DIR__ . '/../../../fixtures/update/openid_connect_30001.php.gz',
     ];
   }
 
