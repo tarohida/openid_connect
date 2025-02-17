@@ -127,6 +127,13 @@ class OpenIDConnectSettingsForm extends ConfigFormBase {
       '#default_value' => $settings->get('end_session_enabled'),
     ];
 
+    $form['autostart_login'] = [
+      '#title' => $this->t('Autostart login process'),
+      '#type' => 'checkbox',
+      '#default_value' => $settings->get('autostart_login'),
+      '#description' => $this->t('Auto start login process when login, register or password reset page was requested as anonymous.'),
+    ];
+
     $form['user_login_display'] = [
       '#type' => 'radios',
       '#title' => $this->t('OpenID buttons display in user login form'),
@@ -243,7 +250,7 @@ class OpenIDConnectSettingsForm extends ConfigFormBase {
 
     $role_mappings = [];
     foreach ($form_state->getValue('role_mappings') as $role => $mapping) {
-      $values = array_values(array_filter(str_getcsv($mapping, ' ')));
+      $values = array_values(array_filter(str_getcsv($mapping, ' ', '"', "\\")));
       if (!empty($values)) {
         $role_mappings[$role] = $values;
       }
@@ -254,6 +261,7 @@ class OpenIDConnectSettingsForm extends ConfigFormBase {
       ->set('connect_existing_users', $form_state->getValue('connect_existing_users'))
       ->set('override_registration_settings', $form_state->getValue('override_registration_settings'))
       ->set('end_session_enabled', $form_state->getValue('end_session_enabled'))
+      ->set('autostart_login', $form_state->getValue('autostart_login'))
       ->set('user_login_display', $form_state->getValue('user_login_display'))
       ->set('redirect_login', $form_state->getValue('redirect_login'))
       ->set('redirect_logout', $form_state->getValue('redirect_logout'))

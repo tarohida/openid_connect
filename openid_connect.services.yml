@@ -24,6 +24,18 @@ services:
     class: Drupal\openid_connect\OpenIDConnectStateToken
   Drupal\openid_connect\OpenIDConnectStateTokenInterface: '@openid_connect.state_token'
 
+  openid_connect.auto_login:
+    class: Drupal\openid_connect\EventSubscriber\OpenIDConnectAutoLogin
+    arguments:
+      - '@current_user'
+      - '@plugin.manager.openid_connect_client'
+      - '@config.factory'
+      - '@logger.factory'
+      - '@openid_connect.claims'
+      - '@openid_connect.session'
+    tags:
+      - { name: event_subscriber }
+
   openid_connect.session:
     class: Drupal\openid_connect\OpenIDConnectSession
   Drupal\openid_connect\OpenIDConnectSessionInterface: '@openid_connect.session'

@@ -8,3 +8,4 @@ redirect_logout: ''
 userinfo_mappings:
   timezone: zoneinfo
 role_mappings: {}
+autostart_login: false

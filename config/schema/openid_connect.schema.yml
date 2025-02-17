@@ -35,6 +35,9 @@ openid_connect.settings:
         type: sequence
         sequence:
           type: string
+    autostart_login:
+      type: boolean
+      label: 'Autostart login process'
 
 openid_connect.client.*:
   type: config_entity
