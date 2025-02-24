@@ -55,29 +55,27 @@ class LoginFormTest extends BrowserTestBase {
 
     // Confirm the button labels are as expected.
     match($position) {
-      'above', 'replace' => $this->assertEquals(sprintf('Log in with %s', $client->label()), $formSubmitButtons[0]->getValue()),
+      'above', 'replace', 'force_replace' => $this->assertEquals(sprintf('Log in with %s', $client->label()), $formSubmitButtons[0]->getValue()),
       'below' => $this->assertEquals(sprintf('Log in with %s', $client->label()), $formSubmitButtons[1]->getValue()),
       'hidden' => $this->assertEquals('Log in', $formSubmitButtons[0]->getValue())
     };
-  }
 
-  /**
-   * Test the OpenID Connect login form `replace` option.
-   */
-  public function testReplaceLoginForm(): void {
-    $client = $this->createTestClient('test', 'Test OIDC Client');
-    $this->updateFormPosition('replace');
-    $this->assertEquals('replace', \Drupal::configFactory()->get('openid_connect.settings')->get('user_login_display'));
+    // Confirm the `showcore` query parameter logic is correct.
+    switch ($position) {
+      case 'replace':
+        $this->drupalGet('user/login', ['query' => ['showcore' => '1']]);
+        $this->assertSession()->statusCodeEquals(200);
+        $this->assertSession()->elementExists('css', 'form#user-login-form');
+        $this->assertSession()->elementNotExists('css', 'form#openid-connect-login-form');
+        break;
 
-    $this->drupalGet('user/login');
-    $this->assertSession()->statusCodeEquals(200);
-    $this->assertSession()->buttonExists(sprintf('Log in with %s', $client->label()));
-    $this->assertSession()->elementNotExists('css', 'form#user-login-form');
-
-    $this->drupalGet('user/login', ['query' => ['showcore' => '1']]);
-    $this->assertSession()->statusCodeEquals(200);
-    $this->assertSession()->elementExists('css', 'form#user-login-form');
-    $this->assertSession()->elementNotExists('css', 'form#openid-connect-login-form');
+      case 'force_replace':
+        $this->drupalGet('user/login', ['query' => ['showcore' => '1']]);
+        $this->assertSession()->statusCodeEquals(200);
+        $this->assertSession()->elementNotExists('css', 'form#user-login-form');
+        $this->assertSession()->elementExists('css', 'form#openid-connect-login-form');
+        break;
+    }
   }
 
   /**
@@ -92,6 +90,7 @@ class LoginFormTest extends BrowserTestBase {
       'Test the OpenID form is below the normal Drupal login form' => ['below', 2],
       'Test the OpenID form is hidden' => ['hidden', 1],
       'Test the Drupal login form is replaced with the OpenID form' => ['replace', 1],
+      'Test the Drupal login form is force replaced with the OpenID form' => ['force_replace', 1],
     ];
   }
 

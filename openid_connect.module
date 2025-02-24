@@ -186,6 +186,11 @@ function openid_connect_form_user_login_form_alter(&$form, FormStateInterface $f
         }
         $form['#cache']['contexts'][] = 'url.query_args:showcore';
         break;
+
+      case 'force_replace':
+        // Replace the user login form with the IDP login button.
+        $form = $openid_form;
+        break;
     }
   }
 }
