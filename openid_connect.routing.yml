@@ -81,6 +81,7 @@ openid_connect.logout:
     _title: 'End session'
   requirements:
     _user_is_logged_in: 'TRUE'
+    _csrf_token: 'TRUE'
   options:
     no_cache: TRUE
 
