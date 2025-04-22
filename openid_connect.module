@@ -83,8 +83,18 @@ function openid_connect_user_format_name_alter(&$name, $account) {
  * Implements hook_form_FORM_ID_alter() for user_form.
  */
 function openid_connect_form_user_form_alter(&$form, &$form_state) {
+  $currentUser = \Drupal::currentUser();
+  $account = $form_state->getFormObject()->getEntity();
+
+  // Do not act when creating account for another user
+  // or when editing another user account.
+  if ($account->isNew() ||
+    $account->id() !== $currentUser->id()
+  ) {
+    return;
+  }
   // Whether the current user is allowed to change its password.
-  if (\Drupal::service('openid_connect.openid_connect')->hasSetPasswordAccess()) {
+  if (\Drupal::service('openid_connect.openid_connect')->hasSetPasswordAccess($currentUser)) {
     return;
   }
 
