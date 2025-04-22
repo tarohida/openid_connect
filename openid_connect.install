@@ -347,3 +347,22 @@ function openid_connect_update_30002() {
   $config->set('role_mappings', $role_mappings);
   $config->save(TRUE);
 }
+
+/**
+ * Repair incorrect Generic and Okta plugin scopes.
+ */
+function openid_connect_update_30003() {
+  $storage = \Drupal::entityTypeManager()->getStorage('openid_connect_client');
+
+  $clients = [];
+  $clients += $storage->loadByProperties(['plugin' => 'generic']);
+  $clients += $storage->loadByProperties(['plugin' => 'okta']);
+
+  foreach ($clients as $client) {
+    $config = $client->getPlugin()->getConfiguration();
+    if ($config['scopes'] === '') {
+      $client->getPlugin()->setConfiguration(['scopes' => []]);
+      $client->save();
+    }
+  }
+}
