@@ -43,3 +43,8 @@ services:
   openid_connect.autodiscover:
     class: Drupal\openid_connect\OpenIDConnectAutoDiscover
   Drupal\openid_connect\OpenIDConnectAutoDiscover: '@openid_connect.autodiscover'
+
+  Drupal\openid_connect\Service\LogoutService:
+    arguments:
+      # Wire arguments manually until externalauth provides autowiring aliases.
+      $authmap: '@externalauth.authmap'

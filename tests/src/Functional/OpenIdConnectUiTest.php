@@ -2,8 +2,6 @@
 
 namespace Drupal\Tests\openid_connect\Functional;
 
-use Drupal\Tests\BrowserTestBase;
-
 /**
  * Functional test for openid connect clients.
  *
@@ -11,7 +9,7 @@ use Drupal\Tests\BrowserTestBase;
  *
  * @group openid_connect
  */
-class OpenIdConnectUiTest extends BrowserTestBase {
+class OpenIdConnectUiTest extends OpenIdConnectTestBase {
 
   use OpenIdClientTestTrait;
 
@@ -105,6 +103,7 @@ class OpenIdConnectUiTest extends BrowserTestBase {
     $this->assertSession()->fieldNotExists('Password');
     // Logout as the administrator.
     $this->drupalLogout();
+    $this->drupalResetSession();
 
     // Login as a new administrator who can manage their own password.
     $newAdmin = $this->createUser([
@@ -119,6 +118,7 @@ class OpenIdConnectUiTest extends BrowserTestBase {
     $this->assertSession()->fieldExists('Password');
     // Logout as the new administrator.
     $this->drupalLogout();
+    $this->drupalResetSession();
 
     // Login as the normal user and confirm they can see their
     // password field.
@@ -134,6 +134,7 @@ class OpenIdConnectUiTest extends BrowserTestBase {
     $this->assertSession()->statusCodeEquals(200);
     $this->assertSession()->fieldNotExists('Password');
     $this->drupalLogout();
+    $this->drupalResetSession();
 
     // Link a new account with permission to set a password.
     // Confirm they are able to see the password field.
@@ -144,7 +145,7 @@ class OpenIdConnectUiTest extends BrowserTestBase {
     $this->assertSession()->statusCodeEquals(200);
     $this->assertSession()->fieldExists('Password');
     $this->drupalLogout();
-
+    $this->drupalResetSession();
   }
 
 }

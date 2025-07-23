@@ -4,15 +4,12 @@ declare(strict_types=1);
 
 namespace Drupal\Tests\openid_connect\Functional;
 
-use Drupal\Core\Url;
-use Drupal\Tests\BrowserTestBase;
-
 /**
  * Tests the auto login process.
  *
  * @group openid_connect
  */
-class AutoLoginTest extends BrowserTestBase {
+class AutoLoginTest extends OpenIdConnectTestBase {
 
   const OIDC_LABEL = 'Label For OIDC Client';
 
@@ -99,21 +96,6 @@ class AutoLoginTest extends BrowserTestBase {
     $this->drupalGet('/user/login');
     $this->assertSession()
       ->addressEquals('https://example.com/oauth2/authorize');
-  }
-
-  /**
-   * Override the drupalLogout() method.
-   *
-   * Normal logout field validation breaks when the autostart
-   * setting is enabled. This override removes those assertions.
-   */
-  protected function drupalLogout(): void {
-    $destination = Url::fromRoute('user.page')->toString();
-    $this->drupalGet(Url::fromRoute('user.logout.confirm', options: ['query' => ['destination' => $destination]]));
-    // Target the submit button using the name rather than the value to work
-    // regardless of the user interface language.
-    $this->submitForm([], 'op', 'user-logout-confirm');
-    $this->drupalResetSession();
   }
 
 }
