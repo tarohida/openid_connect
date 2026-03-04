@@ -398,12 +398,24 @@ class OpenIDConnect {
           case UserInterface::REGISTER_VISITORS:
             // Create a new account if register settings is set to visitors or
             // override is active.
-            $account = $this->createUser($context['sub'], $context['userinfo'], $client->id());
+            try {
+              $account = $this->createUser($context['sub'], $context['userinfo'], $client->id());
+            }
+            catch (\RuntimeException $e) {
+              $this->messenger->addError($this->t('Account registration failed. The email address may already be in use or is invalid.'));
+              return FALSE;
+            }
             break;
 
           case UserInterface::REGISTER_VISITORS_ADMINISTRATIVE_APPROVAL:
             // Create a new account and inform the user of the pending approval.
-            $account = $this->createUser($context['sub'], $context['userinfo'], $client->id(), 0);
+            try {
+              $account = $this->createUser($context['sub'], $context['userinfo'], $client->id(), 0);
+            }
+            catch (\RuntimeException $e) {
+              $this->messenger->addError($this->t('Account registration failed. The email address may already be in use or is invalid.'));
+              return FALSE;
+            }
             $this->messenger->addMessage($this->t('Thank you for applying for an account. Your account is currently pending approval by the site administrator.'));
             break;
         }
@@ -534,6 +546,9 @@ class OpenIDConnect {
    *
    * @return \Drupal\user\UserInterface
    *   The user object.
+   *
+   * @throws \RuntimeException
+   *   When user validation fails (e.g., duplicate email address).
    */
   public function createUser(string $sub, array $userinfo, string $client_name, int $status = 1): UserInterface {
     $account_data = [
@@ -542,6 +557,35 @@ class OpenIDConnect {
       'init' => $userinfo['email'],
       'status' => $status,
     ];
+
+    // Validate the account data before passing to externalauth.
+    $tempAccount = $this->userStorage->create($account_data);
+    // Validate only the fields we're setting.
+    $fields_to_validate = ['name', 'mail'];
+    $violations = [];
+
+    foreach ($fields_to_validate as $field_name) {
+      if ($tempAccount->hasField($field_name)) {
+        $field_violations = $tempAccount->get($field_name)->validate();
+        if ($field_violations->count() > 0) {
+          foreach ($field_violations as $violation) {
+            $violations[] = $violation;
+          }
+        }
+      }
+    }
+
+    if (count($violations) > 0) {
+      $violation_messages = [];
+      foreach ($violations as $violation) {
+        $violation_messages[] = $violation->getMessage();
+      }
+      $this->logger->error('Failed to create user account for @email: @violations', [
+        '@email' => $userinfo['email'],
+        '@violations' => implode(', ', $violation_messages),
+      ]);
+      throw new \RuntimeException('User validation failed: ' . implode(', ', $violation_messages));
+    }
 
     return $this->externalAuth->register($sub, 'openid_connect.' . $client_name, $account_data);
   }
