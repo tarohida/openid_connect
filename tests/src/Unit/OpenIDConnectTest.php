@@ -17,6 +17,8 @@ use Drupal\Core\Extension\ModuleHandler;
 use Drupal\Core\Field\FieldDefinitionInterface;
 use Drupal\Core\Field\FieldItemListInterface;
 use Drupal\Core\File\FileSystemInterface;
+use Drupal\Core\Image\ImageFactory;
+use Drupal\Core\Image\ImageInterface;
 use Drupal\Core\Logger\LoggerChannelFactoryInterface;
 use Drupal\Core\Logger\LoggerChannelInterface;
 use Drupal\Core\Messenger\MessengerInterface;
@@ -34,7 +36,10 @@ use Drupal\TestTools\Random;
 use Drupal\user\Entity\User;
 use Drupal\user\UserDataInterface;
 use Drupal\user\UserInterface;
+use GuzzleHttp\ClientInterface;
 use PHPUnit\Framework\MockObject\Rule\InvokedCount;
+use Psr\Http\Message\ResponseInterface;
+use Psr\Http\Message\StreamInterface;
 use Psr\Log\InvalidArgumentException;
 
 /**
@@ -165,6 +170,20 @@ class OpenIDConnectTest extends UnitTestCase {
   protected $fileRepository;
 
   /**
+   * Mock of the http_client service.
+   *
+   * @var \PHPUnit\Framework\MockObject\MockObject
+   */
+  protected $httpClient;
+
+  /**
+   * Mock of the image.factory service.
+   *
+   * @var \PHPUnit\Framework\MockObject\MockObject
+   */
+  protected $imageFactory;
+
+  /**
    * {@inheritdoc}
    */
   protected function setUp(): void {
@@ -237,6 +256,10 @@ class OpenIDConnectTest extends UnitTestCase {
 
     $this->fileRepository = $this->createMock(FileRepositoryInterface::class);
 
+    $this->httpClient = $this->createMock(ClientInterface::class);
+
+    $this->imageFactory = $this->createMock(ImageFactory::class);
+
     $container = new ContainerBuilder();
     $container->set('string_translation', $this->getStringTranslationStub());
     $container->set('entity_type.repository', $this->createMock(EntityTypeRepositoryInterface::class));
@@ -257,7 +280,9 @@ class OpenIDConnectTest extends UnitTestCase {
       $this->logger,
       $this->fileSystem,
       $this->session,
-      $this->fileRepository
+      $this->fileRepository,
+      $this->httpClient,
+      $this->imageFactory,
     );
   }
 
@@ -405,6 +430,12 @@ class OpenIDConnectTest extends UnitTestCase {
     // Mock the user account to be created.
     $account = $this
       ->createMock(UserInterface::class);
+
+    $temp_account = $this
+      ->createMock(UserInterface::class);
+    $this->userStorage->expects($this->exactly(1))
+      ->method('create')
+      ->willReturn($temp_account);
 
     $this->externalAuth->expects($this->once())
       ->method('register')
@@ -773,6 +804,8 @@ class OpenIDConnectTest extends UnitTestCase {
         $this->fileSystem,
         $this->session,
         $this->fileRepository,
+        $this->httpClient,
+        $this->imageFactory,
       ])
       ->onlyMethods([
         'userPropertiesIgnore',
@@ -1089,15 +1122,55 @@ class OpenIDConnectTest extends UnitTestCase {
                 break;
 
               case 'field_image':
-                $this->fileSystem->expects($this->any())
-                  ->method('basename')
-                  ->with($value)
-                  ->willReturn('test-file');
                 $account->expects($this->any())
                   ->method('set');
 
                 $returnType = 'image';
 
+                // Create a minimal valid PNG image (1x1 transparent pixel).
+                $pngData = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==');
+
+                // Mock the HTTP client response.
+                $mockResponse = $this->createMock(ResponseInterface::class);
+                $mockResponse->method('getHeaderLine')
+                  ->with('Content-Type')
+                  ->willReturn('image/png');
+
+                $mockStream = $this->createMock(StreamInterface::class);
+                $mockStream->method('getContents')
+                  ->willReturn($pngData);
+
+                $mockResponse->method('getBody')
+                  ->willReturn($mockStream);
+
+                $this->httpClient->expects($this->once())
+                  ->method('request')
+                  ->with('GET', $value, $this->anything())
+                  ->willReturn($mockResponse);
+
+                $imageMock = $this->createMock(ImageInterface::class);
+                $imageMock->expects($this->any())
+                  ->method('isValid')
+                  ->willReturn(TRUE);
+                $imageMock->expects($this->any())
+                  ->method('getMimeType')
+                  ->willReturn('image/png');
+                $this->fileSystem->expects(self::once())
+                  ->method('saveData');
+                $this->fileSystem->expects(self::once())
+                  ->method('saveData');
+                $this->imageFactory->expects(self::once())
+                  ->method('get')
+                  ->willReturn($imageMock);
+                $this->fileSystem->expects(self::any())
+                  ->method('delete');
+
+                $newMockFile = $this->createMock(File::class);
+                $newMockFile->method('id')->willReturn(456);
+
+                $this->fileRepository->expects($this->once())
+                  ->method('writeData')
+                  ->willReturn($newMockFile);
                 $mockFile = $this->createMock(File::class);
                 $mockFile->expects($this->once())
                   ->method('delete');
@@ -1259,7 +1332,7 @@ class OpenIDConnectTest extends UnitTestCase {
       [TRUE, $tokens, ['sub' => $sub, 'always_save' => TRUE],
         [
           'name' => Random::machineName(),
-          'field_image' => realpath(__DIR__) . '/image.png',
+          'field_image' => 'http://example.com/profile.png',
           'email' => 'valid@email.com',
         ], TRUE,
       ],

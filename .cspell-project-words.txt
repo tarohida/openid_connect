@@ -2,6 +2,7 @@ authmap
 authname
 autodiscover
 externalauth
+noprompt
 r_emailaddress
 r_liteprofile
 showcore
