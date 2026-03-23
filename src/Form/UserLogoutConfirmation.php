@@ -33,13 +33,6 @@ final class UserLogoutConfirmation extends UserLogoutConfirm {
   /**
    * {@inheritDoc}
    */
-  public function getFormId(): string {
-    return 'openid_connect_user_logout';
-  }
-
-  /**
-   * {@inheritDoc}
-   */
   public function submitForm(array &$form, FormStateInterface $form_state): void {
     // Get the response prior to logging the user out.
     $response = $this->logoutService->getLogoutRedirectResponse();
