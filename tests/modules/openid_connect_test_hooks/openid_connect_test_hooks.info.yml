@@ -1,0 +1,6 @@
+name: OpenID Connect Test Hooks
+type: module
+description: 'Test module that implements openid_connect hooks for testing purposes.'
+package: Testing
+core_version_requirement: ^10 || ^11
+hidden: true

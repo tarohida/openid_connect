@@ -108,7 +108,7 @@ class LogoutService {
       );
     }
 
-    $clientName = $provider?->getPlugin()?->getPluginId() ?? 'unknown';
+    $clientName = $provider?->id() ?? 'unknown';
 
     $rsp = ['response' => &$response];
     $context = ['client' => $clientName];
