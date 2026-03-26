@@ -98,4 +98,38 @@ class AutoLoginTest extends OpenIdConnectTestBase {
       ->addressEquals('https://example.com/oauth2/authorize');
   }
 
+  /**
+   * Tests auto-redirect when a disabled client exists alongside an enabled one.
+   *
+   * Regression test: disabled clients must be filtered out before checking
+   * whether exactly one client is active. Without the fix, having any disabled
+   * client would cause getClient() to count more than one and skip auto-login.
+   */
+  public function testAutoRedirectWithDisabledClient(): void {
+    // The setUp() already created one enabled client (self::OIDC_ID).
+    // Add a second client that is disabled.
+    $storage = \Drupal::entityTypeManager()->getStorage('openid_connect_client');
+    $disabledClient = $storage->create([
+      'id' => 'disabled_client',
+      'label' => 'Disabled OIDC Client',
+      'plugin' => 'generic',
+      'status' => FALSE,
+      'settings' => [
+        'client_id' => $this->randomString(8),
+        'client_secret' => $this->randomString(8),
+      ],
+    ]);
+    $disabledClient->save();
+
+    $this->toggleAutoStart(TRUE);
+    // Ensure we are the anonymous user.
+    $this->drupalLogout();
+
+    // With one enabled and one disabled client, auto-login should still
+    // redirect to the OAuth provider.
+    $this->drupalGet('/user/login');
+    $this->assertSession()
+      ->addressEquals('https://example.com/oauth2/authorize');
+  }
+
 }

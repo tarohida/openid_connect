@@ -234,12 +234,18 @@ class OpenIDConnectAutoLogin implements EventSubscriberInterface {
         return str_starts_with($var, 'openid_connect.client.');
       });
 
-      // If there is more than one enabled client, skip the auto-login process.
-      if (!$clientConfigs || count($clientConfigs) > 1) {
+      // Filter out disabled clients.
+      $enabledClients = array_filter($clientConfigs, function ($configName) {
+        $config = $this->configFactory->get($configName);
+        return $config->get('status') === TRUE;
+      });
+
+      // If there are 0 or more than 1 enabled clients, skip auto-login.
+      if (count($enabledClients) !== 1) {
         return $this->client;
       }
 
-      $clientConfig = $this->configFactory->get(current($clientConfigs));
+      $clientConfig = $this->configFactory->get(current($enabledClients));
       $this->client = $this->pluginManager->createInstance($clientConfig->get('plugin'), $clientConfig->get('settings'));
       $this->client->setParentEntityId($clientConfig->get('id'));
     }
