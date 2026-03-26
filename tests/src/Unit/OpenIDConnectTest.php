@@ -1182,7 +1182,7 @@ class OpenIDConnectTest extends UnitTestCase {
                   ->with('entity')
                   ->willReturn($mockFile);
 
-                $account->expects($this->once())
+                $account->expects($this->exactly(2))
                   ->method('__get')
                   ->willReturn($fieldItem);
                 break;

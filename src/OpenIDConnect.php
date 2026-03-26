@@ -728,7 +728,8 @@ class OpenIDConnect {
                 break;
 
               case 'image':
-                $file = $this->getUserProfilePhoto($claim_value, $account);
+                $uri_scheme = $account->$property_name->getSetting('uri_scheme') ?: 'public';
+                $file = $this->getUserProfilePhoto($claim_value, $account, $uri_scheme);
                 // If the file is not valid, skip processing this claim.
                 if (is_null($file)) {
                   continue 2;
@@ -839,6 +840,8 @@ class OpenIDConnect {
    *   The URL of the profile photo to download and process.
    * @param \Drupal\Core\Session\AccountInterface $account
    *   The user account associated with the profile photo.
+   * @param string $scheme
+   *   The file system scheme, as defined in the field settings.
    *
    * @return \Drupal\file\FileInterface|null
    *   A file entity representing the saved profile photo, or NULL if the
@@ -847,6 +850,7 @@ class OpenIDConnect {
   protected function getUserProfilePhoto(
     string $profilePhotoUrl,
     AccountInterface $account,
+    string $scheme = 'public',
   ): ?FileInterface {
     // Validate URL scheme and host.
     UrlHelper::setAllowedProtocols(['https', 'http']);
@@ -909,7 +913,7 @@ class OpenIDConnect {
 
     return $this->fileRepository->writeData(
       $data,
-      sprintf('public://user-picture--%s.%s', $account->uuid(), $extension)
+      sprintf('%s://user-picture--%s.%s', $scheme, $account->uuid(), $extension)
     );
   }
 
