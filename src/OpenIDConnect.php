@@ -749,7 +749,7 @@ class OpenIDConnect {
                   // as it is one of the properties that requires to be unique
                   // for all Drupal users.
                   $account_by_mail = $this->userStorage->loadByProperties(['mail' => $claim_value]);
-                  if (empty($account_by_mail) || ($account_by_mail->id() == $account->id())) {
+                  if (empty($account_by_mail) || (current($account_by_mail)->id() == $account->id())) {
                     $account->set('mail', $claim_value);
                   }
                   else {
