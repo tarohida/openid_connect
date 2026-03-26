@@ -273,7 +273,7 @@ class OpenIDConnect {
     $user_data = isset($tokens['id_token']) ? (is_string($tokens['id_token']) ? $this->parseToken($tokens['id_token']) : $tokens['id_token']) : NULL;
     $access_data = isset($tokens['access_token']) ? (is_string($tokens['access_token']) ? $this->parseToken($tokens['access_token']) : $tokens['access_token']) : NULL;
     if ($plugin->usesUserInfo()) {
-      $userinfo = $plugin->retrieveUserInfo($tokens['access_token']);
+      $userinfo = $plugin->retrieveUserInfo($tokens['access_token']) ?? [];
     }
     elseif (is_array($user_data)) {
       $userinfo = $user_data;

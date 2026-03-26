@@ -42,6 +42,24 @@ function openid_connect_test_hooks_openid_connect_user_properties_ignore_alter(a
 }
 
 /**
+ * Implements hook_openid_connect_userinfo_alter().
+ *
+ * When the state key `openid_connect_test_hooks.userinfo_alter` is TRUE,
+ * captures the $userinfo value it receives into state so tests can assert that
+ * it is always an array, even when the provider returns no data.
+ *
+ * The strict `array &$userinfo` declaration is intentional: if NULL is ever
+ * passed by the caller, PHP throws a TypeError. This validates
+ * https://www.drupal.org/project/openid_connect/issues/3243493
+ */
+function openid_connect_test_hooks_openid_connect_userinfo_alter(array &$userinfo, array $context): void {
+  if (!\Drupal::state()->get('openid_connect_test_hooks.userinfo_alter', FALSE)) {
+    return;
+  }
+  \Drupal::state()->set('openid_connect_test_hooks.userinfo_alter.data', $userinfo);
+}
+
+/**
  * Implements hook_openid_connect_redirect_logout_alter().
  *
  * Captures the $context variable and attempts to load the client entity from
