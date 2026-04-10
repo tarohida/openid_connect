@@ -35,6 +35,9 @@ openid_connect.settings:
         type: sequence
         sequence:
           type: string
+    force_reset_role_mappings:
+      type: boolean
+      label: 'Reset role mappings if no groups are passed.'
     autostart_login:
       type: boolean
       label: 'Autostart login process'

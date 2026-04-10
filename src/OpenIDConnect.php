@@ -780,17 +780,18 @@ class OpenIDConnect {
     }
 
     // Map groups to Drupal roles.
-    $role_mappings = $this->configFactory->get('openid_connect.settings')->get('role_mappings') ?? [];
+    $settings = $this->configFactory->get('openid_connect.settings');
+    $role_mappings = $settings->get('role_mappings') ?? [];
     $user_groups = $userinfo['groups'] ?? [];
-    foreach ($role_mappings as $role => $mappings) {
-      if (empty(array_intersect($mappings, $user_groups))) {
-        // User doesn't have a mapped role. Remove it from their account.
-        $account->removeRole($role);
-      }
-      else {
-        // User has a mapped role. Add it to their account.
-        $account->addRole($role);
-      }
+
+    // Ensure that both role mappings and user groups are available
+    // before altering user roles.
+    // @see https://www.drupal.org/project/openid_connect/issues/3497559
+    $mapping_data_available = !empty($role_mappings) && !empty($user_groups);
+    // Get the reset role mapping configuration. Default to TRUE for BC.
+    $force_reset_role_mapping = $settings->get('force_reset_role_mappings') ?? TRUE;
+    if ($force_reset_role_mapping || $mapping_data_available) {
+      $this->setAccountRoles($account, $role_mappings, $user_groups);
     }
 
     // Save the display name additionally in the user account 'data', for
@@ -810,6 +811,33 @@ class OpenIDConnect {
     }
     catch (EntityStorageException $e) {
       return FALSE;
+    }
+  }
+
+  /**
+   * Set and revoke roles for a user account.
+   *
+   * @param \Drupal\user\UserInterface $account
+   *   The account to act upon.
+   * @param array $role_mappings
+   *   The role mappings defined in openid_connect.settings.
+   * @param array $user_groups
+   *   The groups array returned from the service provider.
+   */
+  private function setAccountRoles(
+    UserInterface $account,
+    array $role_mappings,
+    array $user_groups,
+  ): void {
+    foreach ($role_mappings as $role => $mappings) {
+      if (empty(array_intersect($mappings, $user_groups))) {
+        // User doesn't have a mapped role. Remove it from their account.
+        $account->removeRole($role);
+      }
+      else {
+        // User has a mapped role. Add it to their account.
+        $account->addRole($role);
+      }
     }
   }
 
