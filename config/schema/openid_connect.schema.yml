@@ -68,6 +68,9 @@ openid_connect.client.plugin.*:
     client_secret:
       type: string
       label: 'Client secret'
+    provider_slug:
+      type: string
+      label: 'Redirect URL Slug'
     iss_allowed_domains:
       type: string
       label: 'Domains that are allowed to initiate SSO using ISS'

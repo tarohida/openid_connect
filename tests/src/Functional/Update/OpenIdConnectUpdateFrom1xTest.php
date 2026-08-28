@@ -32,6 +32,7 @@ class OpenIdConnectUpdateFrom1xTest extends UpdatePathTestBase {
   protected function setDatabaseDumpFiles(): void {
     $this->databaseDumpFiles = [
       __DIR__ . '/../../../fixtures/update/openid_connect_8107.php.gz',
+      __DIR__ . '/../../../fixtures/update/openid_connect_8107_dash.php.gz',
     ];
   }
 
@@ -49,6 +50,19 @@ class OpenIdConnectUpdateFrom1xTest extends UpdatePathTestBase {
     // Client settings still live in a plain configuration object.
     $this->assertSame('test_client_id', \Drupal::config('openid_connect.settings.generic')->get('settings.client_id'));
     $this->assertTrue(\Drupal::config('openid_connect.client.generic')->isNew());
+
+    // A second 1.x client uses a dash-bearing plugin id, which cannot become a
+    // valid config entity machine name.
+    $this->assertSame('dash_client_id', \Drupal::config('openid_connect.settings.acm-idm')->get('settings.client_id'));
+    $this->assertTrue(\Drupal::config('openid_connect.client.acm_idm')->isNew());
+
+    // The dash-bearing client has an identity mapping of its own, recorded
+    // under the unsanitized 1.x client name.
+    $this->assertSame('acm-idm', $database->select('openid_connect_authmap', 'a')
+      ->fields('a', ['client_name'])
+      ->condition('sub', 'sub-of-dash-user')
+      ->execute()
+      ->fetchField());
   }
 
   /**
@@ -77,6 +91,28 @@ class OpenIdConnectUpdateFrom1xTest extends UpdatePathTestBase {
       $authmap,
     );
 
+    // The mapping of the dash-bearing client moved along with it, under the
+    // machine name that update 8200 sanitized the plugin id into. Anything
+    // else and OpenIDConnect would no longer find the account, because it
+    // looks the provider up as 'openid_connect.' . $client->id().
+    $dashAuthmap = $database->select('authmap', 'a')
+      ->fields('a', ['uid', 'provider', 'authname'])
+      ->condition('authname', 'sub-of-dash-user')
+      ->execute()
+      ->fetchAssoc();
+    $this->assertSame(
+      ['uid' => '1', 'provider' => 'openid_connect.acm_idm', 'authname' => 'sub-of-dash-user'],
+      $dashAuthmap,
+    );
+    $this->assertSame('openid_connect.' . \Drupal::config('openid_connect.client.acm_idm')->get('id'), $dashAuthmap['provider']);
+
+    // The unsanitized provider name is gone, so no mapping is left behind.
+    $this->assertSame('0', (string) $database->select('authmap', 'a')
+      ->condition('provider', 'openid_connect.acm-idm')
+      ->countQuery()
+      ->execute()
+      ->fetchField());
+
     // openid_connect_update_8199() / _8200(): the settings object became a
     // config entity, keeping the credentials and endpoints.
     $this->assertTrue(\Drupal::config('openid_connect.settings.generic')->isNew());
@@ -96,6 +132,22 @@ class OpenIdConnectUpdateFrom1xTest extends UpdatePathTestBase {
     $this->assertSame('', $settings['iss_allowed_domains']);
     $this->assertSame('', $settings['issuer_url']);
     $this->assertSame('', $settings['end_session_endpoint']);
+
+    // openid_connect_update_8200() preserves the original plugin id as the
+    // provider_slug. The config entity machine name is unchanged for the
+    // dash-free generic plugin.
+    $this->assertSame('generic', $settings['provider_slug']);
+    $this->assertSame('generic', $client->get('id'));
+
+    // The dash-bearing plugin id becomes a valid entity machine name with the
+    // dash sanitized, while the original id is kept as the provider_slug.
+    $this->assertTrue(\Drupal::config('openid_connect.settings.acm-idm')->isNew());
+    $dashClient = \Drupal::config('openid_connect.client.acm_idm');
+    $this->assertSame('acm-idm', $dashClient->get('plugin'));
+    $this->assertTrue($dashClient->get('status'));
+    $dashSettings = $dashClient->get('settings');
+    $this->assertSame('dash_client_id', $dashSettings['client_id']);
+    $this->assertSame('acm-idm', $dashSettings['provider_slug']);
 
     $module_settings = \Drupal::config('openid_connect.settings');
     $this->assertSame('user', $module_settings->get('redirect_login'));

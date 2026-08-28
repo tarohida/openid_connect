@@ -214,10 +214,16 @@ function openid_connect_update_8200() {
     // Only convert configuration where the client id or secret are not empty.
     $settings = $configuration->get('settings');
     if (!empty($settings['client_id']) || !empty($settings['client_secret'])) {
-      // Create new configuration entity.
+      // Create new configuration entity and set the original plugin id
+      // as the new provider_slug.
+      $settings['provider_slug'] = $plugin['id'];
+
+      // System names normally can't contain the '-' character. Such names can
+      // be created by code but are unusable afterward.
+      $newSystemName = str_replace('-', '_', $plugin['id']);
       $entity_storage->create([
         'status' => $configuration->get('enabled'),
-        'id' => $plugin['id'],
+        'id' => $newSystemName,
         'label' => $plugin['label']->getUntranslatedString(),
         'plugin' => $plugin['id'],
         'settings' => $settings,
@@ -269,10 +275,18 @@ function openid_connect_update_8204() {
   $authmap_records = $query->execute()->fetchAllAssoc('aid');
 
   foreach ($authmap_records as $authmap_record) {
+    // The 1.x client name is the plugin id, which may contain the '-'
+    // character. openid_connect_update_8200() sanitizes that character out
+    // when it creates the configuration entity, and the runtime provider name
+    // is built from the entity id. Sanitize the same way here, otherwise the
+    // migrated mapping would never match again and every existing user would
+    // be silently unlinked from their account.
+    $client_name = str_replace('-', '_', $authmap_record->client_name);
+
     $database->merge('authmap')
       ->keys([
         'uid' => $authmap_record->uid,
-        'provider' => 'openid_connect.' . $authmap_record->client_name,
+        'provider' => 'openid_connect.' . $client_name,
       ])
       ->fields([
         'authname' => $authmap_record->sub,
@@ -478,6 +492,26 @@ function openid_connect_update_30006() {
     $config->set('settings.prompt', $newOidcPromptValue)
       ->save(TRUE);
     $updatedConfigNames[] = $configName;
+  }
+
+  return new TranslatableMarkup('OpenID Connect client plugins updated: @plugins', ['@plugins' => implode(', ', $updatedConfigNames)]);
+}
+
+/**
+ * Update plugins with 'provider_slug'.
+ */
+function openid_connect_update_30007() {
+  $configFactory = \Drupal::configFactory();
+  $updatedConfigNames = [];
+
+  foreach ($configFactory->listAll('openid_connect.client.') as $configName) {
+    $config = $configFactory->getEditable($configName);
+    $settings = $config->get('settings');
+
+    if (!array_key_exists('provider_slug', (array) $settings)) {
+      $config->set('settings.provider_slug', '')->save(TRUE);
+      $updatedConfigNames[] = $configName;
+    }
   }
 
   return new TranslatableMarkup('OpenID Connect client plugins updated: @plugins', ['@plugins' => implode(', ', $updatedConfigNames)]);
