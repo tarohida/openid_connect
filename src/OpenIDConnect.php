@@ -206,6 +206,11 @@ class OpenIDConnect {
     $this->configFactory = $config_factory;
     $this->authmap = $authmap;
     $this->externalAuth = $external_auth;
+    // Keep the storage handle as a property. Calling getStorage() at each call
+    // site instead would require removing the protected $userStorage property,
+    // which is a BC break for subclasses of this non-final service. Revisit in
+    // a major release.
+    // @phpstan-ignore drupal.entityStoragePropertyAssignment
     $this->userStorage = $entity_type_manager->getStorage('user');
     $this->entityFieldManager = $entity_field_manager;
     $this->currentUser = $current_user;

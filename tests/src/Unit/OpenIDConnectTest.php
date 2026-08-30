@@ -207,6 +207,7 @@ class OpenIDConnectTest extends UnitTestCase {
     $this->externalAuth = $this
       ->createMock(ExternalAuthInterface::class);
 
+    // @phpstan-ignore drupal.entityStoragePropertyAssignment
     $this->userStorage = $this
       ->createMock(EntityStorageInterface::class);
 

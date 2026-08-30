@@ -162,10 +162,13 @@ function _openid_connect_user_pass_form_validate(array &$form, FormStateInterfac
   }
 
   // Try to load by email.
-  $user = user_load_by_mail($name);
+  $user_storage = \Drupal::entityTypeManager()->getStorage('user');
+  $users = $user_storage->loadByProperties(['mail' => $name]);
+  $user = reset($users);
   if (empty($user)) {
     // No success, try to load by name.
-    $user = user_load_by_name($name);
+    $users = $user_storage->loadByProperties(['name' => $name]);
+    $user = reset($users);
   }
 
   if (!empty($user) && !\Drupal::service('openid_connect.openid_connect')->hasSetPasswordAccess($user)) {

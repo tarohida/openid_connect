@@ -40,6 +40,7 @@ class OpenIDConnectEntityConverterTest extends UnitTestCase {
   protected function setUp(): void {
     parent::setUp();
 
+    // @phpstan-ignore drupal.entityStoragePropertyAssignment
     $this->storage = $this->createMock(EntityStorageInterface::class);
 
     $entityTypeManager = $this->createMock(EntityTypeManagerInterface::class);
@@ -96,10 +97,12 @@ class OpenIDConnectEntityConverterTest extends UnitTestCase {
   }
 
   /**
-   * @covers ::convert
+   * Tests that a slug shared by two clients refuses to resolve.
    *
    * If the unique constraint is somehow violated and two clients share a slug,
    * the converter must refuse to resolve.
+   *
+   * @covers ::convert
    */
   public function testConvertReturnsNullForDuplicateSlugs(): void {
     $client1 = $this->createMock(OpenIDConnectClientEntityInterface::class);

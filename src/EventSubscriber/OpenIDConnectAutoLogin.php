@@ -4,7 +4,7 @@ namespace Drupal\openid_connect\EventSubscriber;
 
 use Drupal\Core\Config\ConfigFactoryInterface;
 use Drupal\Core\Logger\LoggerChannelFactoryInterface;
-use Drupal\Core\Routing\RouteObjectInterface;
+use Drupal\Core\Routing\RouteMatch;
 use Drupal\Core\Session\AccountInterface;
 use Drupal\openid_connect\OpenIDConnectClaims;
 use Drupal\openid_connect\OpenIDConnectSessionInterface;
@@ -208,7 +208,7 @@ class OpenIDConnectAutoLogin implements EventSubscriberInterface {
    */
   protected function isLoginRequested(Request $request): bool {
     // Get route name of current page.
-    $route_name = $request->get(RouteObjectInterface::ROUTE_NAME);
+    $route_name = RouteMatch::createFromRequest($request)->getRouteName();
     // If the route name is empty, return true to prevent further actions, as
     // it's not yet known what page is being viewed.
     return !empty($route_name) && in_array($route_name, [
