@@ -183,7 +183,7 @@ class OpenIDConnectGenericClient extends OpenIDConnectClientBase {
       'authorization' => $this->configuration['authorization_endpoint'],
       'token' => $this->configuration['token_endpoint'],
       'userinfo' => $this->configuration['userinfo_endpoint'],
-      'end_session' => $this->configuration['end_session_endpoint'],
+      'end_session' => $this->configuration['end_session_endpoint'] ?? '',
     ];
   }
 
