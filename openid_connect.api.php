@@ -179,6 +179,7 @@ function hook_openid_connect_pre_authorize($account, array $context) {
  *   - userinfo:       An array of user information.
  *   - plugin_id:      The plugin identifier.
  *   - sub:            The remote user identifier.
+ *   - is_new:         Whether the account was created during authorization.
  *
  * @ingroup openid_connect_api
  */

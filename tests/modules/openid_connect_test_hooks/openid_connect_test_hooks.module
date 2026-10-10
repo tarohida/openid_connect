@@ -26,6 +26,7 @@
 declare(strict_types=1);
 
 use Drupal\openid_connect\Entity\OpenIDConnectClientEntity;
+use Drupal\user\UserInterface;
 
 /**
  * Implements hook_openid_connect_user_properties_ignore_alter().
@@ -77,4 +78,24 @@ function openid_connect_test_hooks_openid_connect_redirect_logout_alter(array &$
     'client_id' => $context['client'],
     'loaded_entity_id' => $client?->id(),
   ]);
+}
+
+/**
+ * Implements hook_openid_connect_post_authorize().
+ *
+ * When the state key `openid_connect_test_hooks.post_authorize` is TRUE,
+ * appends the account ID and the $context['is_new'] value it receives to the
+ * list in state so tests can assert on each invocation.
+ */
+function openid_connect_test_hooks_openid_connect_post_authorize(UserInterface $account, array $context): void {
+  $state = \Drupal::state();
+  if (!$state->get('openid_connect_test_hooks.post_authorize', FALSE)) {
+    return;
+  }
+  $data = $state->get('openid_connect_test_hooks.post_authorize.data', []);
+  $data[] = [
+    'uid' => (int) $account->id(),
+    'is_new' => $context['is_new'] ?? NULL,
+  ];
+  $state->set('openid_connect_test_hooks.post_authorize.data', $data);
 }

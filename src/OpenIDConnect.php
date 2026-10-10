@@ -380,10 +380,11 @@ class OpenIDConnect {
     }
 
     $account = $context['account'];
+    $context['is_new'] = FALSE;
     if ($account instanceof UserInterface) {
       // An existing account was found. Save user claims.
       if ($this->configFactory->get('openid_connect.settings')->get('always_save_userinfo')) {
-        $this->saveUserinfo($account, $context + ['is_new' => FALSE]);
+        $this->saveUserinfo($account, $context);
       }
     }
     else {
@@ -439,6 +440,7 @@ class OpenIDConnect {
               $this->messenger->addError($this->t('Account registration failed. The email address may already be in use or is invalid.'));
               return FALSE;
             }
+            $context['is_new'] = TRUE;
             break;
 
           case UserInterface::REGISTER_VISITORS_ADMINISTRATIVE_APPROVAL:
@@ -451,12 +453,13 @@ class OpenIDConnect {
               return FALSE;
             }
             $this->messenger->addMessage($this->t('Thank you for applying for an account. Your account is currently pending approval by the site administrator.'));
+            $context['is_new'] = TRUE;
             break;
         }
       }
 
       // Store the newly created account.
-      $this->saveUserinfo($account, $context + ['is_new' => TRUE]);
+      $this->saveUserinfo($account, $context);
     }
 
     // Whether the user should not be logged in due to pending administrator
@@ -513,6 +516,7 @@ class OpenIDConnect {
       return FALSE;
     }
 
+    $context['is_new'] = FALSE;
     $account = $context['account'];
     if (($account instanceof UserInterface) && $account->id() !== $this->currentUser->id()) {
       $this->messenger->addError($this->t('Another user is already connected to this @provider account.', ['@provider' => $client->id()]));
