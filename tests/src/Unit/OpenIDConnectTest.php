@@ -504,6 +504,10 @@ class OpenIDConnectTest extends UnitTestCase {
    *   Whether to pre-authorize or not.
    * @param bool $accountExists
    *   Does the account already exist.
+   * @param bool|null $expectedResult
+   *   The expected return value, or NULL when an exception is expected.
+   * @param bool $expectedBlocked
+   *   Whether the authorization is expected to fail on a blocked account.
    *
    * @dataProvider dataProviderForCompleteAuthorization
    * @runInSeparateProcess
@@ -516,6 +520,8 @@ class OpenIDConnectTest extends UnitTestCase {
     array $userInfo,
     bool $preAuthorize,
     bool $accountExists,
+    ?bool $expectedResult,
+    bool $expectedBlocked,
   ): void {
     $clientId = $this->randomMachineName();
 
@@ -562,6 +568,8 @@ class OpenIDConnectTest extends UnitTestCase {
 
             $this->messenger->expects($this->once())
               ->method('addError');
+            $this->messenger->expects($this->never())
+              ->method('addMessage');
           }
 
           $moduleHandlerResults = [$returnedAccount];
@@ -727,6 +735,13 @@ class OpenIDConnectTest extends UnitTestCase {
                 $account->expects($this->once())
                   ->method('isBlocked')
                   ->willReturn(TRUE);
+
+                // An existing account linked by email is not new, so the
+                // blocked account message must be shown.
+                $this->messenger->expects($this->once())
+                  ->method('addError');
+                $this->messenger->expects($this->never())
+                  ->method('addMessage');
               }
             }
 
@@ -753,8 +768,12 @@ class OpenIDConnectTest extends UnitTestCase {
                   break;
 
                 case 'visitors_admin_approval':
+                  // Only the pending approval message is shown, not the
+                  // blocked account error.
                   $this->messenger->expects($this->once())
                     ->method('addMessage');
+                  $this->messenger->expects($this->never())
+                    ->method('addError');
                   break;
 
               }
@@ -816,18 +835,18 @@ class OpenIDConnectTest extends UnitTestCase {
     $oidcMock->method('userPropertiesIgnore')
       ->willReturn(['uid' => 'uid', 'name' => 'name']);
 
+    // Accounts created under administrator approval are blocked.
+    $createdAccount = $this->createMock(UserInterface::class);
+    $createdAccount->method('isBlocked')
+      ->willReturn(($userInfo['register'] ?? NULL) === 'visitors_admin_approval');
+
     $oidcMock->method('createUser')
-      ->willReturn($this->createMock(UserInterface::class));
+      ->willReturn($createdAccount);
 
     $authorization = $oidcMock->completeAuthorization($clientEntity, $tokens);
 
-    if (empty($userData) && empty($userInfo)) {
-      $this->assertEquals(FALSE, $authorization);
-    }
-
-    if (!empty($userInfo) && empty($userInfo['email'])) {
-      $this->assertEquals(FALSE, $authorization);
-    }
+    $this->assertSame($expectedResult, $authorization);
+    $this->assertSame($expectedBlocked, $oidcMock->wasAuthorizationAccountBlocked());
   }
 
   /**
@@ -850,58 +869,58 @@ class OpenIDConnectTest extends UnitTestCase {
     ];
 
     return [
-      [TRUE, '', [], [], [], FALSE, TRUE],
-      [FALSE, '', $tokens, $user_data, [], FALSE, TRUE],
-      [FALSE, '', $tokens, $user_data, ['email' => ''], FALSE, TRUE],
+      [TRUE, '', [], [], [], FALSE, TRUE, NULL, FALSE],
+      [FALSE, '', $tokens, $user_data, [], FALSE, TRUE, FALSE, FALSE],
+      [FALSE, '', $tokens, $user_data, ['email' => ''], FALSE, TRUE, FALSE, FALSE],
       [FALSE, '', $tokens, $user_data,
         [
           'email' => 'test@test.com',
           'sub' => $sub,
-        ], FALSE, TRUE,
+        ], FALSE, TRUE, FALSE, FALSE,
       ],
       [FALSE, '', $tokens, $user_data,
         [
           'email' => 'test@test.com',
           'sub' => $sub,
-        ], TRUE, TRUE,
+        ], TRUE, TRUE, TRUE, FALSE,
       ],
       [FALSE, '', $tokens, $user_data,
         [
           'email' => 'invalid',
           'sub' => $sub,
-        ], TRUE, FALSE,
+        ], TRUE, FALSE, FALSE, FALSE,
       ],
       [FALSE, '', $tokens, $user_data,
         [
           'email' => 'duplicate@valid.com',
           'sub' => $sub,
-        ], TRUE, FALSE,
+        ], TRUE, FALSE, FALSE, FALSE,
       ],
       [FALSE, '', $tokens, $user_data,
         [
           'email' => 'connect@valid.com',
           'sub' => $sub,
-        ], TRUE, FALSE,
-      ],
-      [FALSE, '', $tokens, $user_data,
-        [
-          'email' => 'connect@valid.com',
-          'blocked' => TRUE,
-          'sub' => $sub,
-        ], TRUE, FALSE,
+        ], TRUE, FALSE, TRUE, FALSE,
       ],
       [FALSE, '', $tokens, $user_data,
         [
           'email' => 'connect@valid.com',
           'blocked' => TRUE,
           'sub' => $sub,
-        ], TRUE, TRUE,
+        ], TRUE, FALSE, FALSE, TRUE,
+      ],
+      [FALSE, '', $tokens, $user_data,
+        [
+          'email' => 'connect@valid.com',
+          'blocked' => TRUE,
+          'sub' => $sub,
+        ], TRUE, TRUE, FALSE, TRUE,
       ],
       [FALSE, '', $tokens, $user_data,
         [
           'email' => 'connect@valid.com',
           'sub' => 'TESTING',
-        ], TRUE, TRUE,
+        ], TRUE, TRUE, FALSE, FALSE,
       ],
       [FALSE, '', $tokens, $user_data,
         [
@@ -909,7 +928,7 @@ class OpenIDConnectTest extends UnitTestCase {
           'newAccount' => TRUE,
           'register' => 'admin_only',
           'sub' => $sub,
-        ], TRUE, FALSE,
+        ], TRUE, FALSE, FALSE, FALSE,
       ],
       [FALSE, '', $tokens, $user_data,
         [
@@ -917,7 +936,7 @@ class OpenIDConnectTest extends UnitTestCase {
           'newAccount' => TRUE,
           'register' => 'visitors',
           'sub' => $sub,
-        ], TRUE, FALSE,
+        ], TRUE, FALSE, TRUE, FALSE,
       ],
       [FALSE, '', $tokens, $user_data,
         [
@@ -925,7 +944,7 @@ class OpenIDConnectTest extends UnitTestCase {
           'newAccount' => TRUE,
           'register' => 'visitors_admin_approval',
           'sub' => $sub,
-        ], TRUE, FALSE,
+        ], TRUE, FALSE, FALSE, TRUE,
       ],
       [FALSE, '', $tokens, $user_data,
         [
@@ -934,9 +953,86 @@ class OpenIDConnectTest extends UnitTestCase {
           'register' => 'admin_only',
           'registerOverride' => TRUE,
           'sub' => $sub,
-        ], TRUE, FALSE,
+        ], TRUE, FALSE, TRUE, FALSE,
       ],
     ];
+  }
+
+  /**
+   * Tests the blocked account state is reset on every authorization.
+   *
+   * @covers ::completeAuthorization
+   * @covers ::wasAuthorizationAccountBlocked
+   */
+  public function testWasAuthorizationAccountBlockedResets(): void {
+    $clientId = $this->randomMachineName();
+    $tokens = ['access_token' => $this->randomMachineName()];
+    $blockedUserInfo = [
+      'email' => 'blocked@valid.com',
+      'sub' => $this->randomMachineName(),
+    ];
+    $noEmailUserInfo = [
+      'sub' => $this->randomMachineName(),
+    ];
+
+    $this->currentUser->expects($this->exactly(4))
+      ->method('isAuthenticated')
+      ->willReturnOnConsecutiveCalls(FALSE, FALSE, FALSE, TRUE);
+
+    $client = $this->createMock(OpenIDConnectClientInterface::class);
+    $client->method('usesUserInfo')
+      ->willReturn(TRUE);
+    $client->expects($this->exactly(3))
+      ->method('retrieveUserInfo')
+      ->willReturnOnConsecutiveCalls($blockedUserInfo, $noEmailUserInfo, $blockedUserInfo);
+
+    $clientEntity = $this->createMock(OpenIDConnectClientEntityInterface::class);
+    $clientEntity->method('getPlugin')
+      ->willReturn($client);
+    $clientEntity->method('id')
+      ->willReturn($clientId);
+
+    $blockedAccount = $this->createMock(UserInterface::class);
+    $blockedAccount->method('isBlocked')
+      ->willReturn(TRUE);
+
+    $this->externalAuth->expects($this->exactly(2))
+      ->method('load')
+      ->willReturn($blockedAccount);
+
+    $this->moduleHandler->method('invokeAll')
+      ->willReturn([]);
+
+    $immutableConfig = $this->createMock(ImmutableConfig::class);
+    $immutableConfig->method('get')
+      ->willReturnMap([
+        ['always_save_userinfo', FALSE],
+      ]);
+    $this->configFactory->method('get')
+      ->with('openid_connect.settings')
+      ->willReturn($immutableConfig);
+
+    // Fails on a blocked account.
+    $this->assertFalse($this->openIdConnect->completeAuthorization($clientEntity, $tokens));
+    $this->assertTrue($this->openIdConnect->wasAuthorizationAccountBlocked());
+
+    // Fails for another reason: no email address is provided.
+    $this->assertFalse($this->openIdConnect->completeAuthorization($clientEntity, $tokens));
+    $this->assertFalse($this->openIdConnect->wasAuthorizationAccountBlocked());
+
+    // Fails on a blocked account again.
+    $this->assertFalse($this->openIdConnect->completeAuthorization($clientEntity, $tokens));
+    $this->assertTrue($this->openIdConnect->wasAuthorizationAccountBlocked());
+
+    // Throws because a user is already logged in.
+    try {
+      $this->openIdConnect->completeAuthorization($clientEntity, $tokens);
+      $this->fail('completeAuthorization() must throw when a user is logged in.');
+    }
+    catch (\RuntimeException $e) {
+      $this->assertSame('User already logged in', $e->getMessage());
+    }
+    $this->assertFalse($this->openIdConnect->wasAuthorizationAccountBlocked());
   }
 
   /**

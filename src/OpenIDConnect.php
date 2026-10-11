@@ -147,6 +147,13 @@ class OpenIDConnect {
   protected $imageFactory;
 
   /**
+   * Whether the last completeAuthorization() call failed on a blocked account.
+   *
+   * @var bool
+   */
+  protected bool $authorizationAccountBlocked = FALSE;
+
+  /**
    * Construct an instance of the OpenID Connect service.
    *
    * @param \Drupal\Core\Config\ConfigFactoryInterface $config_factory
@@ -370,6 +377,8 @@ class OpenIDConnect {
    * @throws \Exception
    */
   public function completeAuthorization(OpenIDConnectClientEntityInterface $client, array $tokens): bool {
+    $this->authorizationAccountBlocked = FALSE;
+
     if ($this->currentUser->isAuthenticated()) {
       throw new \RuntimeException('User already logged in');
     }
@@ -470,6 +479,7 @@ class OpenIDConnect {
           '%name' => $account->getAccountName(),
         ]));
       }
+      $this->authorizationAccountBlocked = TRUE;
       return FALSE;
     }
 
@@ -491,6 +501,18 @@ class OpenIDConnect {
       ->invokeAll('openid_connect_post_authorize', [$account, $context]);
 
     return TRUE;
+  }
+
+  /**
+   * Whether the last completeAuthorization() call failed on a blocked account.
+   *
+   * @return bool
+   *   TRUE if the most recent completeAuthorization() call returned FALSE
+   *   because the account is blocked (including new accounts pending
+   *   administrator approval), FALSE otherwise.
+   */
+  public function wasAuthorizationAccountBlocked(): bool {
+    return $this->authorizationAccountBlocked;
   }
 
   /**

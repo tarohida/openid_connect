@@ -322,7 +322,9 @@ class OpenIDConnectRedirectController implements ContainerInjectionInterface, Ac
         if ($op === 'login') {
           $success = $this->openIDConnect->completeAuthorization($openid_connect_client, $tokens);
 
-          if (!$success) {
+          // A blocked or pending approval account has already been given a
+          // specific message by completeAuthorization().
+          if (!$success && !$this->openIDConnect->wasAuthorizationAccountBlocked()) {
             $this->messenger()->addError($this->t('Logging in with @provider could not be completed due to an error.', $provider_param));
           }
         }
