@@ -256,7 +256,7 @@ class OpenIDConnectSettingsForm extends ConfigFormBase {
   public function submitForm(array &$form, FormStateInterface $form_state) {
     parent::submitForm($form, $form_state);
     $role_mappings = [];
-    foreach ($form_state->getValue('role_mappings') as $role => $mapping) {
+    foreach ($form_state->getValue('role_mappings') ?? [] as $role => $mapping) {
       $values = array_values(array_filter(str_getcsv($mapping, ' ', '"', "\\")));
       if (!empty($values)) {
         $role_mappings[$role] = $values;
