@@ -109,6 +109,7 @@ class OpenIDConnectLoginForm extends FormBase {
       $tags = Cache::mergeTags($tags, $client->getCacheTags());
     }
 
+    $tags = Cache::mergeTags($tags, $this->entityTypeManager->getDefinition('openid_connect_client')->getListCacheTags());
     $tags = Cache::mergeTags($tags, $this->configFactory->get('openid_connect.settings')->getCacheTags());
     $form['#cache']['tags'] = $tags;
     return $form;

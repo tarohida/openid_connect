@@ -8,6 +8,7 @@
 /* @noinspection PhpUnnecessaryFullyQualifiedNameInspection */
 /* @noinspection PhpUnused */
 
+use Drupal\Core\Cache\CacheableMetadata;
 use Drupal\Core\Form\FormStateInterface;
 use Drupal\Core\Routing\RouteMatchInterface;
 use Drupal\Core\Url;
@@ -192,11 +193,15 @@ function openid_connect_form_user_login_form_alter(&$form, FormStateInterface $f
     $openid_form = \Drupal::formBuilder()->getForm('Drupal\openid_connect\Form\OpenIDConnectLoginForm');
     switch ($user_login_display) {
       case 'above':
-        $form['#prefix'] = \Drupal::service('renderer')->renderRoot($openid_form);
+        $form['#prefix'] = $renderer->renderRoot($openid_form);
+        // The rendered markup does not carry the OpenID Connect form's cache
+        // metadata, so add it to the user login form.
+        $renderer->addCacheableDependency($form, CacheableMetadata::createFromRenderArray($openid_form));
         break;
 
       case 'below':
-        $form['#suffix'] = \Drupal::service('renderer')->renderRoot($openid_form);
+        $form['#suffix'] = $renderer->renderRoot($openid_form);
+        $renderer->addCacheableDependency($form, CacheableMetadata::createFromRenderArray($openid_form));
         break;
 
       case 'replace':
