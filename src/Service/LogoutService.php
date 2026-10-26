@@ -69,9 +69,13 @@ class LogoutService {
       return $response;
     }
     $logoutRedirectUrl = $this->getLogoutRedirectUrl();
+    // No ID token means the user logged in with a local password. There is
+    // no provider session to end, and providers may reject the request
+    // without an id_token_hint.
+    $idToken = $this->session->retrieveIdToken();
 
     // Default the response to the home page.
-    $response = new TrustedRedirectResponse('internal:/<front>');
+    $response = new TrustedRedirectResponse($response->getTargetUrl());
 
     // If the logout redirect is enabled, set the default redirect.
     if ($this->isLogoutRedirectEnabled()) {
@@ -82,11 +86,12 @@ class LogoutService {
 
     if (
       $this->isEndSessionEnabled() &&
+      !empty($idToken) &&
       $this->providerHasEndSessionEndpoint($provider)
     ) {
       // This will override the redirect only, which is expected.
       $urlOptions = [
-        'query' => ['id_token_hint' => $this->session->retrieveIdToken()],
+        'query' => ['id_token_hint' => $idToken],
       ];
       if ($logoutRedirectUrl) {
         $urlOptions['query']['post_logout_redirect_uri'] = $logoutRedirectUrl->setAbsolute()->toString(TRUE)->getGeneratedUrl();
@@ -100,6 +105,7 @@ class LogoutService {
     // have an endpoint configured, write to the logs of a misconfiguration.
     if (
       $this->isEndSessionEnabled() &&
+      !empty($idToken) &&
       !$this->providerHasEndSessionEndpoint($provider)
     ) {
       // Alert the logs of a misconfiguration.
@@ -107,6 +113,10 @@ class LogoutService {
         sprintf('%s does not support log out. Drupal session was expired, but the session at the identity provider remains.', $provider->label())
       );
     }
+
+    // The redirect depends on the session, and the end session URL carries
+    // the ID token. Never cache it, even if the logout route allows caching.
+    $response->getCacheableMetadata()->setCacheMaxAge(0);
 
     $clientName = $provider?->id() ?? 'unknown';
 

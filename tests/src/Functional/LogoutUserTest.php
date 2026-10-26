@@ -23,6 +23,7 @@ class LogoutUserTest extends BrowserTestBase {
    */
   protected static $modules = [
     'openid_connect',
+    'openid_connect_test_hooks',
     'externalauth',
     'user',
     'block',
@@ -122,12 +123,14 @@ class LogoutUserTest extends BrowserTestBase {
     // Link the account to the external auth table.
     $authmap = \Drupal::service('externalauth.authmap');
     $authmap->save($account, sprintf('openid_connect.%s', self::CLIENT_ID), $this->randomMachineName());
+    // Simulate a login through the provider.
+    \Drupal::state()->set('openid_connect_test_hooks.seed_id_token', 'test-id-token');
 
     // Confirm a valid logout redirects to the end session endpoint.
     $this->drupalLogin($account);
     $this->drupalGet('user');
     $this->getSession()->getPage()->clickLink('Log out');
-    $this->assertSession()->addressEquals($endpoints['end_session']);
+    $this->assertEndSessionRedirect($endpoints['end_session'], 'test-id-token');
     $this->assertFalse($this->drupalUserIsLoggedIn($account));
     $this->drupalResetSession();
 
@@ -140,9 +143,19 @@ class LogoutUserTest extends BrowserTestBase {
     $this->assertSession()->addressEquals($this->logoutConfirmUrl);
     // Test the confirmation form.
     $this->submitForm([], 'Log out');
-    $this->assertSession()->addressEquals($endpoints['end_session']);
+    $this->assertEndSessionRedirect($endpoints['end_session'], 'test-id-token');
     $this->assertFalse($this->drupalUserIsLoggedIn($account));
     $this->drupalResetSession();
+
+    // Confirm the post logout redirect is passed to the provider.
+    $this->setRedirectLogoutUrl('/path/to/redirect');
+    $this->drupalLogin($account);
+    $this->drupalGet('user');
+    $this->getSession()->getPage()->clickLink('Log out');
+    $this->assertEndSessionRedirect($endpoints['end_session'], 'test-id-token', '/path/to/redirect');
+    $this->assertFalse($this->drupalUserIsLoggedIn($account));
+    $this->drupalResetSession();
+    \Drupal::state()->delete('openid_connect_test_hooks.seed_id_token');
 
     // Confirm the regular logout redirect is working.
     $this->toggleEndSessionSetting(FALSE);
@@ -180,6 +193,68 @@ class LogoutUserTest extends BrowserTestBase {
     $this->drupalGet('user');
     $this->getSession()->getPage()->clickLink('Log out');
     $this->assertSession()->addressEquals(Url::fromRoute('<front>'));
+  }
+
+  /**
+   * Test a local login of a mapped user does not end the provider session.
+   *
+   * @see https://www.drupal.org/project/openid_connect/issues/3566112
+   */
+  public function testLocalLoginDoesNotRedirectToProvider(): void {
+    $this->toggleEndSessionSetting(TRUE);
+    $account = $this->createUser();
+    $authmap = \Drupal::service('externalauth.authmap');
+    $authmap->save($account, sprintf('openid_connect.%s', self::CLIENT_ID), $this->randomMachineName());
+
+    // Without a redirect, the logout link goes to the home page.
+    $this->drupalLogin($account);
+    $this->drupalGet('user');
+    $this->getSession()->getPage()->clickLink('Log out');
+    $this->assertSession()->addressEquals(Url::fromRoute('<front>'));
+    $this->assertFalse($this->drupalUserIsLoggedIn($account));
+    $this->drupalResetSession();
+
+    // The logout redirect setting still applies.
+    $this->setRedirectLogoutUrl('/path/to/redirect');
+    $this->drupalLogin($account);
+    $this->drupalGet('user');
+    $this->getSession()->getPage()->clickLink('Log out');
+    $this->assertSession()->addressEquals('/path/to/redirect');
+    $this->assertFalse($this->drupalUserIsLoggedIn($account));
+    $this->drupalResetSession();
+
+    // The confirmation form behaves the same.
+    $this->drupalLogin($account);
+    $this->drupalGet($this->logoutUrlPlain);
+    $this->assertSession()->addressEquals($this->logoutConfirmUrl);
+    $this->submitForm([], 'Log out');
+    $this->assertSession()->addressEquals('/path/to/redirect');
+    $this->assertFalse($this->drupalUserIsLoggedIn($account));
+  }
+
+  /**
+   * Assert the browser was redirected to the provider end session endpoint.
+   *
+   * @param string $endpoint
+   *   The expected end session endpoint.
+   * @param string $idToken
+   *   The expected id_token_hint value.
+   * @param string|null $postLogoutPath
+   *   The expected path of post_logout_redirect_uri, relative to the site,
+   *   or NULL if not expected.
+   */
+  protected function assertEndSessionRedirect(string $endpoint, string $idToken, ?string $postLogoutPath = NULL): void {
+    $url = parse_url($this->getUrl());
+    $expected = parse_url($endpoint);
+    $this->assertSame($expected['scheme'] . '://' . $expected['host'] . $expected['path'], $url['scheme'] . '://' . $url['host'] . $url['path']);
+    parse_str($url['query'] ?? '', $query);
+    $this->assertSame($idToken, $query['id_token_hint'] ?? NULL);
+    if ($postLogoutPath === NULL) {
+      $this->assertArrayNotHasKey('post_logout_redirect_uri', $query);
+    }
+    else {
+      $this->assertSame($this->baseUrl . $postLogoutPath, $query['post_logout_redirect_uri'] ?? NULL);
+    }
   }
 
 }

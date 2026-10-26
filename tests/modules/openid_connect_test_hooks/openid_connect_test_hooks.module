@@ -21,6 +21,10 @@
  * // $data['client_id'] — the value of $context['client'] passed to the hook.
  * // $data['loaded_entity_id'] — the entity ID if the client loaded successfully, NULL otherwise.
  * @endcode
+ *
+ * To simulate a provider login, store an ID token string under
+ * `openid_connect_test_hooks.seed_id_token` before logging in. The next login
+ * saves it to the OpenID Connect session.
  */
 
 declare(strict_types=1);
@@ -98,4 +102,18 @@ function openid_connect_test_hooks_openid_connect_post_authorize(UserInterface $
     'is_new' => $context['is_new'] ?? NULL,
   ];
   $state->set('openid_connect_test_hooks.post_authorize.data', $data);
+}
+
+/**
+ * Implements hook_user_login().
+ *
+ * When the state key `openid_connect_test_hooks.seed_id_token` holds a string,
+ * saves it as the session ID token. This simulates a login through a provider
+ * for tests that log in with a password.
+ */
+function openid_connect_test_hooks_user_login(UserInterface $account): void {
+  $id_token = \Drupal::state()->get('openid_connect_test_hooks.seed_id_token');
+  if (is_string($id_token) && $id_token !== '') {
+    \Drupal::service('openid_connect.session')->saveIdToken($id_token);
+  }
 }
