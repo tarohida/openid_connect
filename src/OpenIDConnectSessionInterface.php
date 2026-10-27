@@ -2,30 +2,29 @@
 
 namespace Drupal\openid_connect;
 
-use Drupal\Core\DependencyInjection\ContainerInjectionInterface;
+use Drupal\Core\Url;
 
 /**
  * Creates and validates state tokens.
  *
  * @package Drupal\openid_connect
  */
-interface OpenIDConnectSessionInterface extends ContainerInjectionInterface {
+interface OpenIDConnectSessionInterface {
 
   /**
-   * Get the destination redirect path and langcode from the session.
+   * Get the redirect location that is safe to use for the OIDC redirect.
    *
-   * @param bool $clear
-   *   The value is cleared from the session, unless this is set to FALSE.
+   * This function will retrieve the destination that was saved during the
+   * OIDC flow and return an internal path OR an external one that has been
+   * validated to be trusted from the local domain.
    *
-   * @return array
-   *   The destination path and langcode.
+   * @return \Drupal\Core\Url
+   *   The redirect location that is safe to use for the OIDC redirect.
    */
-  public function retrieveDestination(bool $clear = TRUE): array;
+  public function getRedirectLocation(): Url;
 
   /**
    * Save the current path and langcode, for redirecting after authorization.
-   *
-   * @see \Drupal\openid_connect\Controller\OpenIDConnectRedirectController::authenticate()
    */
   public function saveDestination();
 

@@ -2,11 +2,15 @@
 
 namespace Drupal\openid_connect;
 
+use Drupal\Component\Utility\UrlHelper;
 use Drupal\Core\Config\ConfigFactoryInterface;
+use Drupal\Core\Language\LanguageInterface;
 use Drupal\Core\Language\LanguageManagerInterface;
+use Drupal\Core\Logger\LoggerChannelFactoryInterface;
 use Drupal\Core\Routing\RedirectDestinationInterface;
+use Drupal\Core\Routing\RequestContext;
 use Drupal\Core\Url;
-use Symfony\Component\DependencyInjection\ContainerInterface;
+use Psr\Log\LoggerInterface;
 use Symfony\Component\HttpFoundation\Session\SessionInterface;
 
 /**
@@ -43,6 +47,20 @@ class OpenIDConnectSession implements OpenIDConnectSessionInterface {
   protected $languageManager;
 
   /**
+   * The logger service.
+   *
+   * @var \Psr\Log\LoggerInterface
+   */
+  protected LoggerInterface $logger;
+
+  /**
+   * The request context service.
+   *
+   * @var \Drupal\Core\Routing\RequestContext
+   */
+  protected RequestContext $requestContext;
+
+  /**
    * Construct an instance of the OpenID Connect session service.
    *
    * @param \Drupal\Core\Config\ConfigFactoryInterface $config_factory
@@ -53,30 +71,42 @@ class OpenIDConnectSession implements OpenIDConnectSessionInterface {
    *   The session object.
    * @param \Drupal\Core\Language\LanguageManagerInterface $language_manager
    *   The language manager service.
+   * @param \Drupal\Core\Logger\LoggerChannelFactoryInterface $logger_factory
+   *   The logger service.
+   * @param \Drupal\Core\Routing\RequestContext $request_context
+   *   The request context service.
    */
-  public function __construct(ConfigFactoryInterface $config_factory, RedirectDestinationInterface $redirect_destination, SessionInterface $session, LanguageManagerInterface $language_manager) {
+  public function __construct(
+    ConfigFactoryInterface $config_factory,
+    RedirectDestinationInterface $redirect_destination,
+    SessionInterface $session,
+    LanguageManagerInterface $language_manager,
+    LoggerChannelFactoryInterface $logger_factory,
+    RequestContext $request_context,
+  ) {
     $this->configFactory = $config_factory;
     $this->redirectDestination = $redirect_destination;
     $this->session = $session;
     $this->languageManager = $language_manager;
+    $this->logger = $logger_factory->get('openid_connect');
+    $this->requestContext = $request_context;
   }
 
   /**
-   * {@inheritdoc}
+   * Get the destination redirect path and langcode from the session.
+   *
+   * This returns an array of the raw session variable that was saved during
+   * the initiation of the OIDC flow. The redirect destination contained in the
+   * session is raw and should be assumed unsafe for direct use,
+   * as it _may_ be an external URL that is not trusted.
+   *
+   * @param bool $clear
+   *   The value is cleared from the session, unless this is set to FALSE.
+   *
+   * @return array
+   *   The destination path and langcode.
    */
-  public static function create(ContainerInterface $container): OpenIDConnectSession {
-    return new static(
-      $container->get('config.factory'),
-      $container->get('redirect.destination'),
-      $container->get('session'),
-      $container->get('language_manager')
-    );
-  }
-
-  /**
-   * {@inheritdoc}
-   */
-  public function retrieveDestination(bool $clear = TRUE) : array {
+  protected function retrieveDestination(bool $clear = TRUE) : array {
     $ret = [
       'destination' => $this->session->get('openid_connect_destination'),
       'langcode' => $this->session->get('openid_connect_langcode'),
@@ -86,6 +116,87 @@ class OpenIDConnectSession implements OpenIDConnectSessionInterface {
       $this->session->remove('openid_connect_langcode');
     }
     return $ret;
+  }
+
+  /**
+   * Get the redirect location for the current session.
+   *
+   * @return \Drupal\Core\Url
+   *   The redirect location for the current session.
+   */
+  public function getRedirectLocation(): Url {
+    $session = $this->retrieveDestination();
+    $destination = $session['destination']
+      ?: $this->configFactory->get('openid_connect.settings')
+        ->get('redirect_login')
+      ?: '';
+    $langcode = $session['langcode'] ?:
+      $this->languageManager->getCurrentLanguage()->getId();
+    $language = $this->languageManager->getLanguage($langcode);
+
+    if (!UrlHelper::isExternal($destination)) {
+      // If the url is _not_ external, then we process it as an internal url.
+      return Url::fromUri(
+        'internal:/' . ltrim($destination, '/'),
+        ['language' => $language]
+      );
+    }
+
+    if ($this->isLocalUrl($destination, $language)) {
+      // If the external version is local to our site, it is safe to use.
+      return Url::fromUri($destination, ['language' => $language]);
+    }
+
+    // Log a warning about potential open relay.
+    $this->logger->warning(
+      'Potential open relay detected. External destination @destination is not local to this site.',
+      [
+        '@destination' => $destination,
+      ]);
+
+    // Pulling a default from config's redirect_login might
+    // result in an external URL. Falling back to the home page.
+    // The redirect_login was possibly pulled in saveDestination and/or earlier
+    // when the local $destination variable was set.
+    return Url::fromUri('internal:/<front>', ['language' => $language]);
+  }
+
+  /**
+   * Checks if an absolute URL points to this site.
+   *
+   * With domain-based language negotiation, the saved destination can use the
+   * domain of the language instead of the host of the current request.
+   *
+   * @param string $url
+   *   The absolute URL to check.
+   * @param \Drupal\Core\Language\LanguageInterface|null $language
+   *   The language the destination was saved with.
+   *
+   * @return bool
+   *   TRUE if the URL is on the current host or the language domain.
+   */
+  protected function isLocalUrl(string $url, ?LanguageInterface $language): bool {
+    // The URL is only compared, so its cache metadata is not needed. Generating
+    // it with toString(TRUE) keeps the metadata out of the render context.
+    $base_urls = [
+      $this->requestContext->getCompleteBaseUrl(),
+      Url::fromRoute('<front>', [], [
+        'absolute' => TRUE,
+        'language' => $language,
+      ])->toString(TRUE)->getGeneratedUrl(),
+    ];
+    foreach ($base_urls as $base_url) {
+      try {
+        if (UrlHelper::externalIsLocal($url, $base_url)) {
+          return TRUE;
+        }
+      }
+      catch (\InvalidArgumentException) {
+        // The URL has no host, for example "mailto:". It is not local.
+        return FALSE;
+      }
+    }
+    return FALSE;
   }
 
   /**

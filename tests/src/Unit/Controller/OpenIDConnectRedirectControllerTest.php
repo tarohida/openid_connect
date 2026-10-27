@@ -5,15 +5,14 @@ declare(strict_types=1);
 namespace Drupal\Tests\openid_connect\Unit\Controller;
 
 use Drupal\Core\Config\ConfigFactoryInterface;
-use Drupal\Core\DependencyInjection\ContainerBuilder;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drupal\Core\Extension\ModuleHandlerInterface;
-use Drupal\Core\Language\LanguageInterface;
+use Drupal\Core\GeneratedUrl;
 use Drupal\Core\Language\LanguageManagerInterface;
 use Drupal\Core\Messenger\MessengerInterface;
-use Drupal\Core\Path\PathValidatorInterface;
+use Drupal\Core\Routing\TrustedRedirectResponse;
 use Drupal\Core\Session\AccountProxyInterface;
-use Drupal\Core\Utility\UnroutedUrlAssemblerInterface;
+use Drupal\Core\Url;
 use Drupal\externalauth\AuthmapInterface;
 use Drupal\openid_connect\Controller\OpenIDConnectRedirectController;
 use Drupal\openid_connect\OpenIDConnect;
@@ -24,7 +23,6 @@ use Drupal\openid_connect\OpenIDConnectStateTokenInterface;
 use Drupal\openid_connect\Plugin\OpenIDConnectClientInterface;
 use Drupal\openid_connect\Service\LogoutService;
 use Drupal\Tests\UnitTestCase;
-use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RequestStack;
 
@@ -86,13 +84,12 @@ class OpenIDConnectRedirectControllerTest extends UnitTestCase {
     $session = $this->createMock(OpenIDConnectSessionInterface::class);
     $session->method('retrieveOp')
       ->willReturn(['op' => 'login']);
-    $session->method('retrieveDestination')
-      ->willReturn(['destination' => 'user', 'langcode' => 'en']);
-
-    $languageManager = $this->createMock(LanguageManagerInterface::class);
-    $languageManager->method('getLanguage')
-      ->with('en')
-      ->willReturn($this->createMock(LanguageInterface::class));
+    $redirectUrl = $this->createMock(Url::class);
+    $redirectUrl->method('toString')
+      ->with(TRUE)
+      ->willReturn((new GeneratedUrl())->setGeneratedUrl('/user'));
+    $session->method('getRedirectLocation')
+      ->willReturn($redirectUrl);
 
     $messenger = $this->createMock(MessengerInterface::class);
     if ($expectError) {
@@ -105,19 +102,6 @@ class OpenIDConnectRedirectControllerTest extends UnitTestCase {
         ->method('addError');
     }
 
-    // Url::fromUri('internal:/user')->toString() needs these services.
-    $pathValidator = $this->createMock(PathValidatorInterface::class);
-    $pathValidator->method('getUrlIfValidWithoutAccessCheck')
-      ->willReturn(FALSE);
-    $urlAssembler = $this->createMock(UnroutedUrlAssemblerInterface::class);
-    $urlAssembler->method('assemble')
-      ->willReturn('/user');
-
-    $container = new ContainerBuilder();
-    $container->set('path.validator', $pathValidator);
-    $container->set('unrouted_url_assembler', $urlAssembler);
-    \Drupal::setContainer($container);
-
     $controller = new OpenIDConnectRedirectController(
       $openIdConnect,
       $this->createMock(OpenIDConnectStateTokenInterface::class),
@@ -127,7 +111,7 @@ class OpenIDConnectRedirectControllerTest extends UnitTestCase {
       $this->createMock(AuthmapInterface::class),
       $this->createMock(AccountProxyInterface::class),
       $this->createMock(ModuleHandlerInterface::class),
-      $languageManager,
+      $this->createMock(LanguageManagerInterface::class),
       $this->createMock(EntityTypeManagerInterface::class),
       $this->createMock(OpenIDConnectClaims::class),
       $this->createMock(LogoutService::class),
@@ -137,8 +121,9 @@ class OpenIDConnectRedirectControllerTest extends UnitTestCase {
 
     $response = $controller->authenticate($clientEntity);
 
-    $this->assertInstanceOf(RedirectResponse::class, $response);
+    $this->assertInstanceOf(TrustedRedirectResponse::class, $response);
     $this->assertSame('/user', $response->getTargetUrl());
+    $this->assertSame(0, $response->getCacheableMetadata()->getCacheMaxAge());
   }
 
   /**

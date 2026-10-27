@@ -12,9 +12,9 @@ use Drupal\Core\Language\LanguageManagerInterface;
 use Drupal\Core\Logger\LoggerChannelTrait;
 use Drupal\Core\Messenger\MessengerTrait;
 use Drupal\Core\Routing\Access\AccessInterface;
+use Drupal\Core\Routing\TrustedRedirectResponse;
 use Drupal\Core\Session\AccountProxyInterface;
 use Drupal\Core\StringTranslation\StringTranslationTrait;
-use Drupal\Core\Url;
 use Drupal\externalauth\AuthmapInterface;
 use Drupal\openid_connect\OpenIDConnect;
 use Drupal\openid_connect\OpenIDConnectClaims;
@@ -343,17 +343,15 @@ class OpenIDConnectRedirectController implements ContainerInjectionInterface, Ac
       }
     }
 
-    // The destination parameter should be a prepared uri and include any query
-    // parameters or fragments already.
-    //
-    // @see \Drupal\openid_connect\OpenIDConnectSessionInterface::saveDestination()
-    $session = $this->session->retrieveDestination();
-    $destination = $session['destination'] ?: $this->configFactory->get('openid_connect.settings')->get('redirect_login');
-    $langcode = $session['langcode'] ?: $this->languageManager->getCurrentLanguage()->getId();
-    $language = $this->languageManager->getLanguage($langcode);
-
-    $redirect = Url::fromUri('internal:/' . ltrim($destination ?: '', '/'), ['language' => $language])->toString();
-    return new RedirectResponse($redirect);
+    // The location can be on a language domain, which core's default
+    // LocalRedirectResponse rejects with HTTP 400. getRedirectLocation() only
+    // returns locations it has validated.
+    $location = $this->session->getRedirectLocation()->toString(TRUE);
+    $response = new TrustedRedirectResponse($location->getGeneratedUrl());
+    $response->addCacheableDependency($location);
+    // The location comes from the session, so the response is not cacheable.
+    $response->getCacheableMetadata()->setCacheMaxAge(0);
+    return $response;
   }
 
   /**
