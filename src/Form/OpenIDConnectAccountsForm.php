@@ -125,7 +125,7 @@ class OpenIDConnectAccountsForm extends FormBase {
       $form['help']['#markup'] = $this->t('You can connect your account with these external providers.');
     }
 
-    $connected_accounts = $this->authmap->getAll($user->id());
+    $connected_accounts = $this->authmap->getAll((int) $user->id());
 
     foreach ($clients as $client) {
       $id = $client->id();
@@ -179,7 +179,7 @@ class OpenIDConnectAccountsForm extends FormBase {
 
     switch ($op) {
       case 'disconnect':
-        $this->authmap->delete($form_state->get('account')->id(), 'openid_connect.' . $client_name);
+        $this->authmap->delete((int) $form_state->get('account')->id(), 'openid_connect.' . $client_name);
         $this->messenger()->addMessage($this->t('Account successfully disconnected from @client.', ['@client' => $client->label()]));
         break;
 
@@ -188,7 +188,7 @@ class OpenIDConnectAccountsForm extends FormBase {
 
         $plugin = $client->getPlugin();
         $scopes = $this->claims->getScopes($plugin);
-        $this->session->saveOp('connect', $this->currentUser->id());
+        $this->session->saveOp('connect', (int) $this->currentUser->id());
         $response = $plugin->authorize($scopes);
         $form_state->setResponse($response);
         break;

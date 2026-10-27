@@ -587,7 +587,7 @@ class OpenIDConnect {
       return TRUE;
     }
 
-    $connected_accounts = $this->authmap->getAll($account->id());
+    $connected_accounts = $this->authmap->getAll((int) $account->id());
 
     return empty($connected_accounts);
   }

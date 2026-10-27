@@ -65,7 +65,7 @@ function openid_connect_entity_property_info_alter(&$info) {
 function openid_connect_user_cancel($edit, $account, $method) {
   /** @var \Drupal\externalauth\AuthmapInterface $authmap */
   $authmap = \Drupal::service('externalauth.authmap');
-  $authmap->delete($account->id());
+  $authmap->delete((int) $account->id());
 }
 
 /**

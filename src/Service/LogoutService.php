@@ -223,7 +223,7 @@ class LogoutService {
    *   All openid connect user mappings for the logged in user.
    */
   protected function getMappedUsers(): array {
-    return $this->authmap->getAll($this->currentUser->id());
+    return $this->authmap->getAll((int) $this->currentUser->id());
   }
 
   /**

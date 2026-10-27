@@ -8,8 +8,10 @@ use Drupal\Core\Cache\CacheableResponseInterface;
 use Drupal\Core\Logger\RfcLogLevel;
 use Drupal\Core\Url;
 use Drupal\KernelTests\KernelTestBase;
+use Drupal\externalauth\AuthmapInterface;
 use Drupal\Tests\openid_connect\Functional\OpenIdClientTestTrait;
 use Drupal\Tests\user\Traits\UserCreationTrait;
+use Drupal\user\Entity\User;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 use Psr\Log\AbstractLogger;
 
@@ -152,6 +154,31 @@ class LogoutServiceTest extends KernelTestBase {
     }
 
     $this->assertCount($expectWarning ? 1 : 0, $this->warnings, implode("\n", $this->warnings));
+  }
+
+  /**
+   * Tests logout with an authmap that declares the interface's int type.
+   *
+   * @see https://www.drupal.org/project/openid_connect/issues/3630755
+   *
+   * @covers ::getLogoutRedirectResponse
+   */
+  public function testLogoutWithStrictAuthmap(): void {
+    // A mock keeps the interface signature, getAll(int $uid).
+    $authmap = $this->createMock(AuthmapInterface::class);
+    $authmap->expects($this->once())
+      ->method('getAll')
+      ->willReturn([]);
+    $this->container->set('externalauth.authmap', $authmap);
+
+    // A user loaded from storage has a numeric string ID, as in a request.
+    $account = User::load($this->createUser()->id());
+    $this->assertIsString($account->id());
+    $this->setCurrentUser($account);
+
+    $response = $this->container->get('Drupal\openid_connect\Service\LogoutService')
+      ->getLogoutRedirectResponse();
+    $this->assertSame(Url::fromUri('internal:/')->toString(), parse_url($response->getTargetUrl())['path']);
   }
 
   /**
