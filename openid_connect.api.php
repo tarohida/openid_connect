@@ -78,6 +78,9 @@ function hook_openid_connect_client_info_alter(array &$client_info) {
  *   - userinfo:       An array of user information from the userinfo endpoint.
  *   - plugin_id:      The plugin identifier.
  *   - sub:            The remote user identifier.
+ *   - id_token_verified: Whether the id_token was verified. See
+ *     hook_openid_connect_pre_authorize().
+ *   - id_token_policy:   The client's id_token verification policy.
  *
  * @ingroup openid_connect_api
  */
@@ -106,6 +109,9 @@ function hook_openid_connect_user_properties_ignore_alter(array &$properties_to_
  *   - tokens:      An array of tokens.
  *   - user_data:   An array of user and session information from the ID token.
  *   - plugin_id:   The plugin identifier.
+ *   - id_token_verified: Whether the id_token was verified. See
+ *     hook_openid_connect_pre_authorize().
+ *   - id_token_policy:   The client's id_token verification policy.
  *
  * @ingroup openid_connect_api
  */
@@ -129,6 +135,18 @@ function hook_openid_connect_userinfo_alter(array &$userinfo, array $context) {
  * be authorized, or checking certain constraints before authorization and
  * distinctively allowing/denying authorization for the given account.
  *
+ * The context tells whether the id_token was verified. With the Strict
+ * policy, a login with an id_token that fails verification is denied before
+ * any hook runs, so $context['id_token_verified'] is always TRUE. With the
+ * Warn policy it is FALSE when verification failed. With the Disabled
+ * policy it is always FALSE. When it is FALSE, the claims in "user_data" and
+ * "sub" were not verified. Anyone who can change the token response can
+ * forge them. Act on unverified claims only for providers you trust, as with
+ * the "Automatically connect existing users" setting.
+ *
+ * Plain OAuth 2.0 clients, such as GitHub, have no id_token, so their policy
+ * is NULL. Their user information comes from the provider's API.
+ *
  * @param \Drupal\user\UserInterface|bool $account
  *   User account identified using the "sub" provided by the identity provider,
  *   or FALSE, if no such account exists.
@@ -139,6 +157,11 @@ function hook_openid_connect_userinfo_alter(array &$userinfo, array $context) {
  *   - userinfo:       An array of user information.
  *   - plugin_id:      The plugin identifier.
  *   - sub:            The remote user identifier.
+ *   - id_token_verified: TRUE when the id_token signature and claims were
+ *     verified, FALSE otherwise.
+ *   - id_token_policy:   The client's id_token verification policy, a
+ *     \Drupal\openid_connect\IdTokenVerificationPolicy case, or NULL for a
+ *     client without id_token.
  *
  * @return \Drupal\user\UserInterface|false
  *   A user account for a certain user to authorize, FALSE, if the user shall
@@ -147,6 +170,11 @@ function hook_openid_connect_userinfo_alter(array &$userinfo, array $context) {
  * @ingroup openid_connect_api
  */
 function hook_openid_connect_pre_authorize($account, array $context) {
+  // Deny logins with an id_token that was not verified.
+  if (empty($context['id_token_verified']) && isset($context['id_token_policy'])) {
+    return FALSE;
+  }
+
   // Allow access only for users with the role 'elevated'.
   if (($account && $account->hasRole('elevated')) || (
     $context['plugin_id'] == 'generic'
@@ -180,6 +208,9 @@ function hook_openid_connect_pre_authorize($account, array $context) {
  *   - plugin_id:      The plugin identifier.
  *   - sub:            The remote user identifier.
  *   - is_new:         Whether the account was created during authorization.
+ *   - id_token_verified: Whether the id_token was verified. See
+ *     hook_openid_connect_pre_authorize().
+ *   - id_token_policy:   The client's id_token verification policy.
  *
  * @ingroup openid_connect_api
  */
@@ -210,6 +241,9 @@ function hook_openid_connect_post_authorize(UserInterface $account, array $conte
  *   - plugin_id:        The plugin identifier.
  *   - sub:              The remote user identifier.
  *   - is_new:           Whether the account was created during authorization.
+ *   - id_token_verified: Whether the id_token was verified. See
+ *     hook_openid_connect_pre_authorize().
+ *   - id_token_policy:   The client's id_token verification policy.
  */
 function hook_openid_connect_userinfo_claim_alter(&$claim_value, array $context) {
   // Alter only, when the claim comes from the 'generic' identity provider and
@@ -245,6 +279,9 @@ function hook_openid_connect_userinfo_claim_alter(&$claim_value, array $context)
  *   - plugin_id:      The plugin identifier.
  *   - sub:            The remote user identifier.
  *   - is_new:         Whether the account was created during authorization.
+ *   - id_token_verified: Whether the id_token was verified. See
+ *     hook_openid_connect_pre_authorize().
+ *   - id_token_policy:   The client's id_token verification policy.
  *
  * @ingroup openid_connect_api
  */

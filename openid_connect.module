@@ -60,6 +60,32 @@ function openid_connect_entity_property_info_alter(&$info) {
 }
 
 /**
+ * Implements hook_config_schema_info_alter().
+ *
+ * Every client plugin extending OpenIDConnectClientBase stores the id_token
+ * verification settings, but client plugins provided by other modules (e.g.
+ * openid_connect_windows_aad) declare their own settings mapping, which cannot
+ * reuse the base mapping of this module. Add the verification keys to those
+ * mappings so their stored configuration stays schema-valid.
+ *
+ * @see https://www.drupal.org/project/openid_connect/issues/2458443
+ */
+function openid_connect_config_schema_info_alter(array &$definitions) {
+  $base = $definitions['openid_connect.client.plugin.*']['mapping'] ?? [];
+  $keys = array_intersect_key($base, array_flip([
+    'verify_id_token',
+    'issuer',
+    'jwks_uri',
+    'id_token_signing_algorithms',
+  ]));
+  foreach ($definitions as $name => &$definition) {
+    if (str_starts_with($name, 'openid_connect.client.plugin.') && ($definition['type'] ?? '') === 'mapping') {
+      $definition['mapping'] = ($definition['mapping'] ?? []) + $keys;
+    }
+  }
+}
+
+/**
  * Implements hook_user_cancel().
  */
 function openid_connect_user_cancel($edit, $account, $method) {

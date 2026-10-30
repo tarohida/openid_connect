@@ -27,8 +27,11 @@ use Drupal\externalauth\AuthmapInterface;
 use Drupal\externalauth\ExternalAuthInterface;
 use Drupal\file\Entity\File;
 use Drupal\file\FileRepositoryInterface;
+use Drupal\openid_connect\Exception\IdTokenValidationException;
+use Drupal\openid_connect\IdTokenVerificationPolicy;
 use Drupal\openid_connect\OpenIDConnect;
 use Drupal\openid_connect\OpenIDConnectClientEntityInterface;
+use Drupal\openid_connect\OpenIDConnectIdTokenValidatorInterface;
 use Drupal\openid_connect\OpenIDConnectSessionInterface;
 use Drupal\openid_connect\Plugin\OpenIDConnectClientInterface;
 use Drupal\Tests\UnitTestCase;
@@ -575,7 +578,10 @@ class OpenIDConnectTest extends UnitTestCase {
           $moduleHandlerResults = [$returnedAccount];
         }
 
-        $this->moduleHandler->expects($this->once())
+        // A userinfo "sub" that differs from the id_token "sub" denies the
+        // login before the alter hook runs.
+        $subjectMismatch = isset($userInfo['sub']) && $userInfo['sub'] == 'TESTING';
+        $this->moduleHandler->expects($subjectMismatch ? $this->never() : $this->once())
           ->method('alter')
           ->with(
             'openid_connect_userinfo',
@@ -584,6 +590,8 @@ class OpenIDConnectTest extends UnitTestCase {
               'tokens' => $tokens,
               'plugin_id' => $clientId,
               'user_data' => $userData,
+              'id_token_verified' => FALSE,
+              'id_token_policy' => NULL,
             ]
           );
 
@@ -605,11 +613,11 @@ class OpenIDConnectTest extends UnitTestCase {
             );
         }
 
-        if (isset($userInfo['sub']) && $userInfo['sub'] == 'TESTING') {
+        if ($subjectMismatch) {
           $this->oidcLogger->expects($this->once())
             ->method('error')
             ->with(
-              'No "sub" found from @provider',
+              'Login denied for @provider: the userinfo "sub" does not match the id_token "sub".',
               ['@provider' => $clientId]
             );
         }
@@ -714,6 +722,8 @@ class OpenIDConnectTest extends UnitTestCase {
               'tokens' => $tokens,
               'plugin_id' => $clientId,
               'user_data' => $userData,
+              'id_token_verified' => FALSE,
+              'id_token_policy' => NULL,
             ];
 
             $this->moduleHandler->expects($this->once())
@@ -1447,6 +1457,301 @@ class OpenIDConnectTest extends UnitTestCase {
         ], TRUE,
       ],
     ];
+  }
+
+  /**
+   * Builds a compact JWS whose payload decodes to the given claims.
+   *
+   * The header and signature are garbage: these tests exercise the policy
+   * handling around the validator, not the validator itself.
+   *
+   * @param array $claims
+   *   The payload claims.
+   *
+   * @return string
+   *   A three-segment token parseToken() can decode.
+   */
+  protected static function buildUnsignedToken(array $claims): string {
+    return 'e30.' . rtrim(strtr(base64_encode(Json::encode($claims)), '+/', '-_'), '=') . '.c2ln';
+  }
+
+  /**
+   * Builds the OpenIDConnect service under test with an injected validator.
+   *
+   * @param \Drupal\openid_connect\OpenIDConnectIdTokenValidatorInterface|null $validator
+   *   The validator to inject, or NULL to omit the constructor argument.
+   *
+   * @return \Drupal\openid_connect\OpenIDConnect
+   *   The service under test.
+   */
+  protected function buildOpenIdConnect(?OpenIDConnectIdTokenValidatorInterface $validator): OpenIDConnect {
+    return new OpenIDConnect(
+      $this->configFactory,
+      $this->authmap,
+      $this->externalAuth,
+      $this->entityTypeManager,
+      $this->entityFieldManager,
+      $this->currentUser,
+      $this->userData,
+      $this->emailValidator,
+      $this->messenger,
+      $this->moduleHandler,
+      $this->logger,
+      $this->fileSystem,
+      $this->session,
+      $this->fileRepository,
+      $this->httpClient,
+      $this->imageFactory,
+      $validator,
+    );
+  }
+
+  /**
+   * Tests the id_token verification policies applied by buildContext().
+   *
+   * All cases funnel through completeAuthorization() with claims that carry
+   * no email address, so allowed flows stop deterministically right after the
+   * openid_connect_userinfo alter hook: reaching that hook is the "login was
+   * not denied by verification" signal, and its context carries the user_data
+   * the rest of the flow would trust.
+   *
+   * @param string $policy
+   *   The per-client verification policy.
+   * @param bool $configured
+   *   Whether issuer and jwks_uri are configured on the client.
+   * @param bool $withIdToken
+   *   Whether the token response carries a raw id_token.
+   * @param string $validatorOutcome
+   *   One of "never" (validate() must not be called), "valid" (returns
+   *   verified claims) or "throw" (validation failure).
+   * @param bool $expectProceed
+   *   Whether the flow must reach the userinfo alter hook.
+   * @param array|null $expectedLog
+   *   Expected logger call as [method, message substring], or NULL.
+   * @param bool $libraryAvailable
+   *   Whether the validator reports its JWT library as installed.
+   *
+   * @dataProvider dataProviderForValidateIdToken
+   */
+  public function testValidateIdToken(
+    string $policy,
+    bool $configured,
+    bool $withIdToken,
+    string $validatorOutcome,
+    bool $expectProceed,
+    ?array $expectedLog,
+    bool $libraryAvailable = TRUE,
+  ): void {
+    $this->currentUser->method('isAuthenticated')->willReturn(FALSE);
+
+    $unverifiedClaims = ['sub' => 'unverified-sub'];
+    $idToken = static::buildUnsignedToken($unverifiedClaims);
+    $tokens = ['access_token' => 'opaque-access-token'];
+    if ($withIdToken) {
+      $tokens['id_token'] = $idToken;
+    }
+    $validatedClaims = ['sub' => 'verified-sub', 'iss' => 'https://idp.example.com'];
+
+    $plugin = $this->createMock(IdTokenCapableClientInterface::class);
+    $plugin->method('supportsIdTokenValidation')->willReturn(TRUE);
+    $plugin->method('getIdTokenVerificationPolicy')->willReturn(IdTokenVerificationPolicy::from($policy));
+    $plugin->method('getIssuer')->willReturn($configured ? 'https://idp.example.com' : NULL);
+    $plugin->method('getJwksUri')->willReturn($configured ? 'https://idp.example.com/jwks' : NULL);
+    $plugin->method('getAllowedSigningAlgorithms')->willReturn(['RS256']);
+    $plugin->method('getConfiguration')->willReturn(['client_id' => 'client-abc']);
+    $plugin->method('usesUserInfo')->willReturn(FALSE);
+
+    $clientEntity = $this->createMock(OpenIDConnectClientEntityInterface::class);
+    $clientEntity->method('getPlugin')->willReturn($plugin);
+    $clientEntity->method('id')->willReturn('test_client');
+
+    $validator = $this->createMock(OpenIDConnectIdTokenValidatorInterface::class);
+    $validator->method('isAvailable')->willReturn($libraryAvailable);
+    switch ($validatorOutcome) {
+      case 'never':
+        $validator->expects($this->never())->method('validate');
+        break;
+
+      case 'valid':
+        $validator->expects($this->once())
+          ->method('validate')
+          ->with($idToken, 'https://idp.example.com/jwks', 'https://idp.example.com', 'client-abc', ['RS256'])
+          ->willReturn($validatedClaims);
+        break;
+
+      case 'throw':
+        $validator->expects($this->once())
+          ->method('validate')
+          ->willThrowException(new IdTokenValidationException('Signature verification failed.'));
+        break;
+    }
+
+    // Collect the messages of the expected level: an allowed flow may log
+    // further errors of the same level after the verification gate.
+    $logged = [];
+    if ($expectedLog !== NULL) {
+      $this->oidcLogger->method($expectedLog[0])
+        ->willReturnCallback(function (string|\Stringable $message) use (&$logged): void {
+          $logged[] = (string) $message;
+        });
+    }
+
+    $capturedUserData = FALSE;
+    if ($expectProceed) {
+      $this->moduleHandler->expects($this->once())
+        ->method('alter')
+        ->willReturnCallback(function (string $type, &$userinfo, $context) use (&$capturedUserData): void {
+          $capturedUserData = $context['user_data'];
+        });
+    }
+    else {
+      $this->moduleHandler->expects($this->never())->method('alter');
+    }
+
+    $result = $this->buildOpenIdConnect($validator)->completeAuthorization($clientEntity, $tokens);
+
+    // Every case ends in FALSE: either verification denied the login, or the
+    // flow stopped on the missing email address after the alter hook.
+    $this->assertFalse($result);
+
+    if ($expectedLog !== NULL) {
+      $matches = array_filter($logged, fn (string $message): bool => str_contains($message, $expectedLog[1]));
+      $this->assertCount(1, $matches, sprintf('Exactly one "%s" %s message was logged.', $expectedLog[1], $expectedLog[0]));
+    }
+
+    if ($validatorOutcome === 'valid') {
+      // The claims the validator verified replace the unverified decode.
+      $this->assertSame($validatedClaims, $capturedUserData);
+    }
+    elseif ($expectProceed && $withIdToken) {
+      $this->assertSame($unverifiedClaims, $capturedUserData);
+    }
+  }
+
+  /**
+   * Data provider for testValidateIdToken().
+   *
+   * @return array
+   *   Test cases: policy, configured, withIdToken, validatorOutcome,
+   *   expectProceed, expectedLog and, optionally, libraryAvailable.
+   */
+  public static function dataProviderForValidateIdToken(): array {
+    return [
+      'disabled skips verification' => [
+        'disabled', TRUE, TRUE, 'never', TRUE, NULL,
+      ],
+      'strict success reuses the verified claims' => [
+        'strict', TRUE, TRUE, 'valid', TRUE, NULL,
+      ],
+      'strict failure denies the login' => [
+        'strict', TRUE, TRUE, 'throw', FALSE,
+        ['error', 'id_token validation failed'],
+      ],
+      'warn failure logs and proceeds' => [
+        'warn', TRUE, TRUE, 'throw', TRUE,
+        ['warning', 'id_token validation failed'],
+      ],
+      'strict without raw id_token denies the login' => [
+        'strict', TRUE, FALSE, 'never', FALSE,
+        ['error', 'no raw id_token'],
+      ],
+      'warn without raw id_token proceeds' => [
+        'warn', TRUE, FALSE, 'never', TRUE, NULL,
+      ],
+      'strict not configured fails closed' => [
+        'strict', FALSE, TRUE, 'never', FALSE,
+        ['error', 'is not configured'],
+      ],
+      'warn not configured fails open' => [
+        'warn', FALSE, TRUE, 'never', TRUE, NULL,
+      ],
+      'strict without the JWT library fails closed' => [
+        'strict', TRUE, TRUE, 'never', FALSE,
+        ['error', 'firebase/php-jwt library is required'], FALSE,
+      ],
+      'warn without the JWT library fails open' => [
+        'warn', TRUE, TRUE, 'never', TRUE,
+        ['error', 'firebase/php-jwt library is required'], FALSE,
+      ],
+    ];
+  }
+
+  /**
+   * Tests that clients without the capability interface are never verified.
+   */
+  public function testValidateIdTokenSkippedForNonCapableClients(): void {
+    $this->currentUser->method('isAuthenticated')->willReturn(FALSE);
+
+    $tokens = [
+      'id_token' => static::buildUnsignedToken(['sub' => 'some-sub']),
+      'access_token' => 'opaque-access-token',
+    ];
+
+    $plugin = $this->createMock(OpenIDConnectClientInterface::class);
+    $plugin->method('usesUserInfo')->willReturn(FALSE);
+
+    $clientEntity = $this->createMock(OpenIDConnectClientEntityInterface::class);
+    $clientEntity->method('getPlugin')->willReturn($plugin);
+    $clientEntity->method('id')->willReturn('test_client');
+
+    $validator = $this->createMock(OpenIDConnectIdTokenValidatorInterface::class);
+    $validator->expects($this->never())->method('validate');
+
+    $this->moduleHandler->expects($this->once())->method('alter');
+
+    $this->assertFalse($this->buildOpenIdConnect($validator)->completeAuthorization($clientEntity, $tokens));
+  }
+
+  /**
+   * Tests the deprecated lazy container fallback for the validator.
+   *
+   * When the service is constructed without the $idTokenValidator argument, a
+   * flow that needs the validator must trigger a deprecation and resolve it
+   * from the container.
+   */
+  public function testIdTokenValidatorLazyResolutionDeprecation(): void {
+    $this->currentUser->method('isAuthenticated')->willReturn(FALSE);
+
+    $idToken = static::buildUnsignedToken(['sub' => 'unverified-sub']);
+    $tokens = ['id_token' => $idToken, 'access_token' => 'opaque-access-token'];
+
+    $plugin = $this->createMock(IdTokenCapableClientInterface::class);
+    $plugin->method('supportsIdTokenValidation')->willReturn(TRUE);
+    $plugin->method('getIdTokenVerificationPolicy')->willReturn(IdTokenVerificationPolicy::Strict);
+    $plugin->method('getIssuer')->willReturn('https://idp.example.com');
+    $plugin->method('getJwksUri')->willReturn('https://idp.example.com/jwks');
+    $plugin->method('getAllowedSigningAlgorithms')->willReturn(['RS256']);
+    $plugin->method('getConfiguration')->willReturn(['client_id' => 'client-abc']);
+    $plugin->method('usesUserInfo')->willReturn(FALSE);
+
+    $clientEntity = $this->createMock(OpenIDConnectClientEntityInterface::class);
+    $clientEntity->method('getPlugin')->willReturn($plugin);
+    $clientEntity->method('id')->willReturn('test_client');
+
+    $validator = $this->createMock(OpenIDConnectIdTokenValidatorInterface::class);
+    $validator->method('isAvailable')->willReturn(TRUE);
+    $validator->expects($this->once())
+      ->method('validate')
+      ->willThrowException(new IdTokenValidationException('Signature verification failed.'));
+    \Drupal::getContainer()->set('openid_connect.id_token_validator', $validator);
+
+    $deprecations = [];
+    set_error_handler(function (int $errno, string $errstr) use (&$deprecations): bool {
+      $deprecations[] = $errstr;
+      return TRUE;
+    }, E_USER_DEPRECATED);
+
+    try {
+      // Constructed WITHOUT the validator argument.
+      $result = $this->buildOpenIdConnect(NULL)->completeAuthorization($clientEntity, $tokens);
+    }
+    finally {
+      restore_error_handler();
+    }
+
+    $this->assertFalse($result);
+    $this->assertCount(1, $deprecations);
+    $this->assertStringContainsString('without the $idTokenValidator argument is deprecated in openid_connect:3.1.0', $deprecations[0]);
   }
 
 }

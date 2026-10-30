@@ -23,6 +23,9 @@ use Drupal\externalauth\AuthmapInterface;
 use Drupal\externalauth\ExternalAuthInterface;
 use Drupal\file\FileInterface;
 use Drupal\file\FileRepositoryInterface;
+use Drupal\openid_connect\Exception\IdTokenValidationException;
+use Drupal\openid_connect\Oidc\Response\TokenResponse;
+use Drupal\openid_connect\Plugin\OpenIDConnectIdTokenClientInterface;
 use Drupal\user\UserDataInterface;
 use Drupal\user\UserInterface;
 use GuzzleHttp\ClientInterface;
@@ -154,6 +157,13 @@ class OpenIDConnect {
   protected bool $authorizationAccountBlocked = FALSE;
 
   /**
+   * The id_token validator.
+   *
+   * @var \Drupal\openid_connect\OpenIDConnectIdTokenValidatorInterface|null
+   */
+  protected $idTokenValidator;
+
+  /**
    * Construct an instance of the OpenID Connect service.
    *
    * @param \Drupal\Core\Config\ConfigFactoryInterface $config_factory
@@ -188,6 +198,8 @@ class OpenIDConnect {
    *   The HTTP client.
    * @param \Drupal\Core\Image\ImageFactory $imageFactory
    *   The image.factory service.
+   * @param \Drupal\openid_connect\OpenIDConnectIdTokenValidatorInterface|null $idTokenValidator
+   *   The id_token validator. Omitting it is deprecated.
    *
    * @throws \Drupal\Component\Plugin\Exception\InvalidPluginDefinitionException
    * @throws \Drupal\Component\Plugin\Exception\PluginNotFoundException
@@ -209,6 +221,7 @@ class OpenIDConnect {
     FileRepositoryInterface $fileRepository,
     ClientInterface $httpClient,
     ImageFactory $imageFactory,
+    ?OpenIDConnectIdTokenValidatorInterface $idTokenValidator = NULL,
   ) {
     $this->configFactory = $config_factory;
     $this->authmap = $authmap;
@@ -231,6 +244,26 @@ class OpenIDConnect {
     $this->fileRepository = $fileRepository;
     $this->httpClient = $httpClient;
     $this->imageFactory = $imageFactory;
+    $this->idTokenValidator = $idTokenValidator;
+  }
+
+  /**
+   * Returns the id_token validator, resolving it lazily when not injected.
+   *
+   * The container fallback keeps subclasses and custom instantiations that do
+   * not pass the new constructor argument working during the deprecation
+   * period.
+   *
+   * @return \Drupal\openid_connect\OpenIDConnectIdTokenValidatorInterface
+   *   The id_token validator.
+   */
+  protected function idTokenValidator(): OpenIDConnectIdTokenValidatorInterface {
+    if (!isset($this->idTokenValidator)) {
+      @trigger_error('Calling ' . __CLASS__ . '::__construct() without the $idTokenValidator argument is deprecated in openid_connect:3.1.0 and will be required in openid_connect:4.0.0. See https://www.drupal.org/node/3616046', E_USER_DEPRECATED);
+      // @phpstan-ignore globalDrupalDependencyInjection.useDependencyInjection (BC fallback for the deprecated constructor signature only)
+      $this->idTokenValidator = \Drupal::service('openid_connect.id_token_validator'); // phpcs:ignore DrupalPractice.Objects.GlobalDrupal.GlobalDrupal
+    }
+    return $this->idTokenValidator;
   }
 
   /**
@@ -272,20 +305,43 @@ class OpenIDConnect {
   /**
    * Fill the context array.
    *
-   * @param \Drupal\openid_connect\OpenIDConnectClientEntityInterface $client
-   *   The client.
-   * @param array $tokens
-   *   The tokens as returned by OpenIDConnectClientInterface::retrieveTokens().
+   * @param \Drupal\openid_connect\Oidc\Response\TokenResponse $response
+   *   The client and the tokens it returned.
    *
    * @return array|bool
    *   Context array or FALSE if an error was raised.
    */
-  private function buildContext(OpenIDConnectClientEntityInterface $client, array $tokens) {
-    $plugin = $client->getPlugin();
-    $user_data = isset($tokens['id_token']) ? (is_string($tokens['id_token']) ? $this->parseToken($tokens['id_token']) : $tokens['id_token']) : NULL;
-    $access_data = isset($tokens['access_token']) ? (is_string($tokens['access_token']) ? $this->parseToken($tokens['access_token']) : $tokens['access_token']) : NULL;
+  protected function buildContext(TokenResponse $response) {
+    $plugin = $response->client->getPlugin();
+
+    // Verify the id_token signature and standard claims BEFORE any of its
+    // claims are trusted, notably "sub", which maps the Drupal account.
+    // @see https://www.drupal.org/node/3616046
+    $policy = $this->getIdTokenVerificationPolicy($response->client);
+    $verification = $this->validateIdToken($response, $policy);
+    if ($verification === FALSE) {
+      return FALSE;
+    }
+    $verified_claims = is_array($verification) ? $verification : NULL;
+    $id_token_verified = $verified_claims !== NULL;
+
+    // Fall back to an unverified decode only when no validated claims are
+    // available: verification disabled, skipped or tolerated in "warn" mode.
+    $user_data = $verified_claims
+      ?? (isset($response->tokens['id_token']) ? (is_string($response->tokens['id_token']) ? $this->parseToken($response->tokens['id_token']) : $response->tokens['id_token']) : NULL);
+    $access_data = isset($response->tokens['access_token']) ? (is_string($response->tokens['access_token']) ? $this->parseToken($response->tokens['access_token']) : $response->tokens['access_token']) : NULL;
     if ($plugin->usesUserInfo()) {
-      $userinfo = $plugin->retrieveUserInfo($tokens['access_token']) ?? [];
+      $userinfo = $plugin->retrieveUserInfo($response->tokens['access_token']) ?? [];
+
+      // OIDC Core 5.3.2: when the userinfo "sub" differs from the id_token
+      // "sub", the userinfo response must not be used. Check this before any
+      // hook sees the response. A response without "sub" is accepted, because
+      // some plugins return other user data, such as a Microsoft Graph API
+      // profile.
+      if (isset($user_data['sub'], $userinfo['sub']) && !$this->subjectsMatch($user_data['sub'], $userinfo['sub'])) {
+        $this->logger->error('Login denied for @provider: the userinfo "sub" does not match the id_token "sub".', ['@provider' => $response->getProviderId()]);
+        return FALSE;
+      }
     }
     elseif (is_array($user_data)) {
       $userinfo = $user_data;
@@ -296,12 +352,14 @@ class OpenIDConnect {
     else {
       $userinfo = [];
     }
-    $provider = $client->id();
+    $provider = $response->getProviderId();
 
     $context = [
-      'tokens' => $tokens,
+      'tokens' => $response->tokens,
       'plugin_id' => $provider,
       'user_data' => $user_data,
+      'id_token_verified' => $id_token_verified,
+      'id_token_policy' => $policy,
     ];
     $this->moduleHandler->alter('openid_connect_userinfo', $userinfo, $context);
 
@@ -319,7 +377,7 @@ class OpenIDConnect {
     if (isset($user_data) && isset($user_data['sub'])) {
       // Set sub to FALSE, when it exists in both $user_data and $userinfo,
       // and they differ.
-      $sub = (!isset($userinfo['sub']) || ($user_data['sub'] == $userinfo['sub'])) ? $user_data['sub'] : FALSE;
+      $sub = (!isset($userinfo['sub']) || $this->subjectsMatch($user_data['sub'], $userinfo['sub'])) ? $user_data['sub'] : FALSE;
     }
     else {
       // No sub in $user_data, set it from $userinfo if it exists.
@@ -334,12 +392,14 @@ class OpenIDConnect {
     /** @var \Drupal\user\UserInterface|bool $account */
     $account = $this->externalAuth->load($sub, 'openid_connect.' . $provider);
     $context = [
-      'tokens' => $tokens,
+      'tokens' => $response->tokens,
       'plugin_id' => $provider,
       'user_data' => $user_data,
       'userinfo' => $userinfo,
       'sub' => $sub,
       'account' => $account,
+      'id_token_verified' => $id_token_verified,
+      'id_token_policy' => $policy,
     ];
 
     $results = $this->moduleHandler
@@ -364,6 +424,139 @@ class OpenIDConnect {
   }
 
   /**
+   * Whether two "sub" claim values are identical.
+   *
+   * @param mixed $id_token_sub
+   *   The "sub" claim of the id_token.
+   * @param mixed $userinfo_sub
+   *   The "sub" claim of the userinfo response.
+   *
+   * @return bool
+   *   TRUE when both are strings or integers with the same string value. A
+   *   loose comparison would match different values, such as "1e3" and
+   *   "1000".
+   */
+  protected function subjectsMatch(mixed $id_token_sub, mixed $userinfo_sub): bool {
+    foreach ([$id_token_sub, $userinfo_sub] as $value) {
+      if (!is_string($value) && !is_int($value)) {
+        return FALSE;
+      }
+    }
+    return (string) $id_token_sub === (string) $userinfo_sub;
+  }
+
+  /**
+   * Returns the id_token verification policy of a client.
+   *
+   * @param \Drupal\openid_connect\OpenIDConnectClientEntityInterface $client
+   *   The client.
+   *
+   * @return \Drupal\openid_connect\IdTokenVerificationPolicy|null
+   *   The policy, or NULL for a client that does not expose or support
+   *   id_token verification, such as a plain OAuth 2.0 provider.
+   */
+  protected function getIdTokenVerificationPolicy(OpenIDConnectClientEntityInterface $client): ?IdTokenVerificationPolicy {
+    $plugin = $client->getPlugin();
+    if (!($plugin instanceof OpenIDConnectIdTokenClientInterface) || !$plugin->supportsIdTokenValidation()) {
+      return NULL;
+    }
+    return $plugin->getIdTokenVerificationPolicy();
+  }
+
+  /**
+   * Verifies the id_token of a token response before its claims are trusted.
+   *
+   * Verification only runs for clients that expose the id_token capability
+   * (\Drupal\openid_connect\Plugin\OpenIDConnectIdTokenClientInterface) and
+   * support it; other clients, and clients whose policy is "disabled", are
+   * skipped. The outcome of a failure is driven by the per-client policy:
+   *   - "strict": deny the login;
+   *   - "warn": log a warning and let the login proceed (rollout safety).
+   *
+   * When verification is enabled but cannot run at all (firebase/php-jwt not
+   * installed, or issuer / jwks_uri / client_id not configured), we fail
+   * closed in strict mode and fail open otherwise. These misconfigurations
+   * are also reported by openid_connect_requirements() on the status report.
+   *
+   * @param \Drupal\openid_connect\Oidc\Response\TokenResponse $response
+   *   The client and the tokens it returned.
+   * @param \Drupal\openid_connect\IdTokenVerificationPolicy|null $policy
+   *   The client's policy, as returned by getIdTokenVerificationPolicy().
+   *
+   * @return array|bool
+   *   The validated claims (array) when verification ran and succeeded, so
+   *   the caller can reuse them instead of decoding the token again; TRUE
+   *   when the login may proceed but no validated claims are available;
+   *   FALSE when the login must be denied.
+   */
+  protected function validateIdToken(TokenResponse $response, ?IdTokenVerificationPolicy $policy) {
+    if ($policy === NULL || $policy === IdTokenVerificationPolicy::Disabled) {
+      return TRUE;
+    }
+    $strict = $policy === IdTokenVerificationPolicy::Strict;
+    /** @var \Drupal\openid_connect\Plugin\OpenIDConnectIdTokenClientInterface $plugin */
+    $plugin = $response->client->getPlugin();
+
+    $id_token = $response->getRawIdToken();
+    if ($id_token === NULL) {
+      if ($strict) {
+        // Never fall back to the unverified access_token payload for the
+        // "sub" that maps the account.
+        $this->logger->error('Login denied for @client: strict id_token verification is enabled but the token response carried no raw id_token.', ['@client' => $response->getProviderId()]);
+        return FALSE;
+      }
+      return TRUE;
+    }
+
+    // Sites installed from a tarball may enable verification without the
+    // library being available: never fatal, fail closed in strict mode.
+    if (!$this->idTokenValidator()->isAvailable()) {
+      $this->logger->error('The firebase/php-jwt library is required to verify id_tokens but is not installed; @action for @client.', [
+        '@action' => $strict ? 'denying login' : 'skipping verification',
+        '@client' => $response->getProviderId(),
+      ]);
+      return !$strict;
+    }
+
+    $jwks_uri = $plugin->getJwksUri();
+    $issuer = $plugin->getIssuer();
+    $audience = (string) ($plugin->getConfiguration()['client_id'] ?? '');
+
+    if ($jwks_uri === NULL || $issuer === NULL || $audience === '') {
+      if ($strict) {
+        $this->logger->error('Login denied for @client: strict id_token verification is enabled but issuer, jwks_uri or client_id is not configured.', ['@client' => $response->getProviderId()]);
+        return FALSE;
+      }
+      // Not logged on every login: the status report lists these clients.
+      return TRUE;
+    }
+
+    try {
+      return $this->idTokenValidator()->validate(
+        $id_token,
+        $jwks_uri,
+        $issuer,
+        $audience,
+        $plugin->getAllowedSigningAlgorithms()
+      );
+    }
+    catch (IdTokenValidationException $e) {
+      if ($strict) {
+        $this->logger->error('Login denied for @client: id_token validation failed: @message', [
+          '@client' => $response->getProviderId(),
+          '@message' => $e->getMessage(),
+        ]);
+        return FALSE;
+      }
+      $this->logger->warning('id_token validation failed for @client (login allowed, policy is "warn"): @message', [
+        '@client' => $response->getProviderId(),
+        '@message' => $e->getMessage(),
+      ]);
+      return TRUE;
+    }
+  }
+
+  /**
    * Complete the authorization after tokens have been retrieved.
    *
    * @param \Drupal\openid_connect\OpenIDConnectClientEntityInterface $client
@@ -383,7 +576,7 @@ class OpenIDConnect {
       throw new \RuntimeException('User already logged in');
     }
 
-    $context = $this->buildContext($client, $tokens);
+    $context = $this->buildContext(new TokenResponse($client, $tokens));
     if ($context === FALSE) {
       return FALSE;
     }
@@ -533,7 +726,7 @@ class OpenIDConnect {
       throw new \RuntimeException('User not logged in');
     }
 
-    $context = $this->buildContext($client, $tokens);
+    $context = $this->buildContext(new TokenResponse($client, $tokens));
     if ($context === FALSE) {
       return FALSE;
     }
@@ -710,6 +903,8 @@ class OpenIDConnect {
    *   - userinfo:       An array of user information.
    *   - plugin_id:      The plugin identifier.
    *   - sub:            The remote user identifier.
+   *   - id_token_verified: Whether the id_token was verified.
+   *   - id_token_policy:   The client's id_token verification policy.
    *
    * @return bool
    *   Whether the user info was successfully saved.
@@ -874,6 +1069,12 @@ class OpenIDConnect {
 
   /**
    * Parse JWT token.
+   *
+   * WARNING: this only base64-decodes the payload. It does NOT verify the
+   * token's signature or any of its claims, so its result must never be used
+   * to make a trust decision. Use validateIdToken() for that. This method
+   * remains legitimate for opaque or unverifiable tokens (e.g. the
+   * access_token) and as the unverified fallback of non-strict policies.
    *
    * @param string $token
    *   The encoded ID token containing the user data.

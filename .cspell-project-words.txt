@@ -9,3 +9,8 @@ showcore
 useremail
 johndoe
 testuser
+keytype
+urlsafe
+algs
+maxage
+octocat

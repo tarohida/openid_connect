@@ -44,6 +44,17 @@ services:
     class: Drupal\openid_connect\OpenIDConnectAutoDiscover
   Drupal\openid_connect\OpenIDConnectAutoDiscover: '@openid_connect.autodiscover'
 
+  openid_connect.jwks_provider:
+    class: Drupal\openid_connect\OpenIDConnectJwksProvider
+    arguments:
+      # CacheBackendInterface has no autowiring alias; wire the bin explicitly.
+      $cache: '@cache.default'
+  Drupal\openid_connect\OpenIDConnectJwksProviderInterface: '@openid_connect.jwks_provider'
+
+  openid_connect.id_token_validator:
+    class: Drupal\openid_connect\OpenIDConnectIdTokenValidator
+  Drupal\openid_connect\OpenIDConnectIdTokenValidatorInterface: '@openid_connect.id_token_validator'
+
   Drupal\openid_connect\Service\LogoutService:
     arguments:
       # Wire arguments manually until externalauth provides autowiring aliases.

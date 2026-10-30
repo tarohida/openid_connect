@@ -43,6 +43,9 @@ class AutoLoginTest extends OpenIdConnectTestBase {
         'id' => self::OIDC_ID,
         'settings[client_id]' => $this->randomString(8),
         'settings[client_secret]' => $this->randomString(8),
+        // Required by the strict id_token verification default.
+        'settings[issuer]' => 'https://idp.example.com',
+        'settings[jwks_uri]' => 'https://idp.example.com/oauth2/certs',
       ],
       'Create OpenID Connect client'
     );

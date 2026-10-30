@@ -25,6 +25,11 @@
  * To simulate a provider login, store an ID token string under
  * `openid_connect_test_hooks.seed_id_token` before logging in. The next login
  * saves it to the OpenID Connect session.
+ *
+ * When `openid_connect_test_hooks.id_token_context` is TRUE, every hook that
+ * receives the authorization context records its "id_token_verified" and
+ * "id_token_policy" values, keyed by hook name, in the state key
+ * `openid_connect_test_hooks.id_token_context.data`.
  */
 
 declare(strict_types=1);
@@ -40,6 +45,7 @@ use Drupal\user\UserInterface;
  * attempt to update the user's email address.
  */
 function openid_connect_test_hooks_openid_connect_user_properties_ignore_alter(array &$properties_ignore, array $context): void {
+  _openid_connect_test_hooks_record_id_token_context('user_properties_ignore_alter', $context);
   if (!\Drupal::state()->get('openid_connect_test_hooks.unignore_mail', FALSE)) {
     return;
   }
@@ -53,15 +59,23 @@ function openid_connect_test_hooks_openid_connect_user_properties_ignore_alter(a
  * captures the $userinfo value it receives into state so tests can assert that
  * it is always an array, even when the provider returns no data.
  *
+ * When the state key `openid_connect_test_hooks.userinfo_alter.sub` is set,
+ * replaces the userinfo "sub" with its value.
+ *
  * The strict `array &$userinfo` declaration is intentional: if NULL is ever
  * passed by the caller, PHP throws a TypeError. This validates
  * https://www.drupal.org/project/openid_connect/issues/3243493
  */
 function openid_connect_test_hooks_openid_connect_userinfo_alter(array &$userinfo, array $context): void {
+  _openid_connect_test_hooks_record_id_token_context('userinfo_alter', $context);
   if (!\Drupal::state()->get('openid_connect_test_hooks.userinfo_alter', FALSE)) {
     return;
   }
   \Drupal::state()->set('openid_connect_test_hooks.userinfo_alter.data', $userinfo);
+  $sub = \Drupal::state()->get('openid_connect_test_hooks.userinfo_alter.sub');
+  if ($sub !== NULL) {
+    $userinfo['sub'] = $sub;
+  }
 }
 
 /**
@@ -92,6 +106,7 @@ function openid_connect_test_hooks_openid_connect_redirect_logout_alter(array &$
  * list in state so tests can assert on each invocation.
  */
 function openid_connect_test_hooks_openid_connect_post_authorize(UserInterface $account, array $context): void {
+  _openid_connect_test_hooks_record_id_token_context('post_authorize', $context);
   $state = \Drupal::state();
   if (!$state->get('openid_connect_test_hooks.post_authorize', FALSE)) {
     return;
@@ -116,4 +131,55 @@ function openid_connect_test_hooks_user_login(UserInterface $account): void {
   if (is_string($id_token) && $id_token !== '') {
     \Drupal::service('openid_connect.session')->saveIdToken($id_token);
   }
+}
+
+/**
+ * Implements hook_openid_connect_pre_authorize().
+ *
+ * When the state key `openid_connect_test_hooks.deny_unverified` is TRUE,
+ * denies logins whose id_token was not verified, as documented in
+ * hook_openid_connect_pre_authorize().
+ */
+function openid_connect_test_hooks_openid_connect_pre_authorize($account, array $context): bool {
+  _openid_connect_test_hooks_record_id_token_context('pre_authorize', $context);
+  if (!\Drupal::state()->get('openid_connect_test_hooks.deny_unverified', FALSE)) {
+    return TRUE;
+  }
+  return !empty($context['id_token_verified']) || !isset($context['id_token_policy']);
+}
+
+/**
+ * Implements hook_openid_connect_userinfo_claim_alter().
+ */
+function openid_connect_test_hooks_openid_connect_userinfo_claim_alter(&$claim_value, array $context): void {
+  _openid_connect_test_hooks_record_id_token_context('userinfo_claim_alter', $context);
+}
+
+/**
+ * Implements hook_openid_connect_userinfo_save().
+ */
+function openid_connect_test_hooks_openid_connect_userinfo_save(UserInterface $account, array $context): void {
+  _openid_connect_test_hooks_record_id_token_context('userinfo_save', $context);
+}
+
+/**
+ * Records the id_token verification keys of a hook context in state.
+ *
+ * @param string $hook
+ *   The hook name, without the "openid_connect_" prefix.
+ * @param array $context
+ *   The context passed to the hook.
+ */
+function _openid_connect_test_hooks_record_id_token_context(string $hook, array $context): void {
+  $state = \Drupal::state();
+  if (!$state->get('openid_connect_test_hooks.id_token_context', FALSE)) {
+    return;
+  }
+  $data = $state->get('openid_connect_test_hooks.id_token_context.data', []);
+  $data[$hook] = [
+    'keys_present' => array_key_exists('id_token_verified', $context) && array_key_exists('id_token_policy', $context),
+    'id_token_verified' => $context['id_token_verified'] ?? NULL,
+    'id_token_policy' => $context['id_token_policy'] ?? NULL,
+  ];
+  $state->set('openid_connect_test_hooks.id_token_context.data', $data);
 }
