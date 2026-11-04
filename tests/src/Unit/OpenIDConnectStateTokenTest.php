@@ -81,4 +81,42 @@ class OpenIDConnectStateTokenTest extends UnitTestCase {
     $this->assertEquals(FALSE, $confirmResultEmpty);
   }
 
+  /**
+   * A new state token discards the nonce of an earlier flow.
+   *
+   * @covers ::generateToken
+   */
+  public function testGenerateTokenClearsNonce(): void {
+    $session = $this->createMock(OpenIDConnectSessionInterface::class);
+    $session->expects($this->once())->method('saveStateToken');
+    $session->expects($this->once())
+      ->method('retrieveNonce')
+      ->with(TRUE);
+
+    (new OpenIDConnectStateToken($session))->generateToken();
+  }
+
+  /**
+   * Each nonce is random and saved in the session.
+   *
+   * @covers ::generateNonce
+   */
+  public function testGenerateNonce(): void {
+    $saved = [];
+    $session = $this->createMock(OpenIDConnectSessionInterface::class);
+    $session->expects($this->exactly(2))
+      ->method('saveNonce')
+      ->willReturnCallback(function (string $nonce) use (&$saved): void {
+        $saved[] = $nonce;
+      });
+    $service = new OpenIDConnectStateToken($session);
+
+    $first = $service->generateNonce();
+    $second = $service->generateNonce();
+
+    $this->assertSame([$first, $second], $saved);
+    $this->assertNotSame($first, $second);
+    $this->assertGreaterThanOrEqual(32, strlen($first));
+  }
+
 }

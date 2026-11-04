@@ -530,6 +530,10 @@ abstract class OpenIDConnectClientBase extends PluginBase implements OpenIDConne
     $url_options = $this->getUrlOptions($scope, $redirect_uri);
 
     if (!empty($additional_params)) {
+      // The id_token is checked against the stored nonce, so send only that.
+      if (isset($url_options['query']['nonce'])) {
+        unset($additional_params['nonce']);
+      }
       $url_options['query'] = array_merge($url_options['query'], $additional_params);
     }
 
@@ -576,6 +580,12 @@ abstract class OpenIDConnectClientBase extends PluginBase implements OpenIDConne
       count($this->configuration['prompt']) > 0
     ) {
       $return['query']['prompt'] = implode(' ', $this->configuration['prompt']);
+    }
+
+    // Binds the id_token to this browser session (OpenID Connect Core 1.0,
+    // section 3.1.2.1). OAuth 2.0 only clients return no id_token.
+    if ($this->supportsIdTokenValidation()) {
+      $return['query']['nonce'] = $this->stateToken->generateNonce();
     }
     return $return;
   }

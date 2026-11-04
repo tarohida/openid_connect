@@ -157,4 +157,23 @@ interface OpenIDConnectSessionInterface {
    */
   public function saveStateToken(string $token);
 
+  /**
+   * Get the nonce of the current authorization request from the session.
+   *
+   * @param bool $clear
+   *   The value is cleared from the session, unless this is set to FALSE.
+   *
+   * @return string|null
+   *   The nonce, or NULL when the authorization request carried none.
+   */
+  public function retrieveNonce(bool $clear = TRUE): ?string;
+
+  /**
+   * Save the nonce of the current authorization request in the session.
+   *
+   * @param string $nonce
+   *   The nonce.
+   */
+  public function saveNonce(string $nonce): void;
+
 }

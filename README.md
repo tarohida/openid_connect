@@ -91,9 +91,14 @@ server.
 
 ## ID token verification
 
-The signature and the standard claims (iss, aud, exp, iat, nbf) of the
-id_token returned by the provider can be verified before any of its claims,
-notably the "sub" that maps the Drupal account, are trusted.
+The signature and the standard claims (iss, aud, exp, iat, nbf, nonce) of
+the id_token returned by the provider can be verified before any of its
+claims, notably the "sub" that maps the Drupal account, are trusted.
+
+Each authorization request carries a random nonce. The id_token must return
+the same value in its "nonce" claim. If the provider does not return the
+nonce, logins are denied under the "strict" policy. Under the "warn" policy,
+each login logs a warning.
 
 Each client offers an "ID token validation" section with the following
 settings:

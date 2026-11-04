@@ -354,4 +354,22 @@ class OpenIDConnectSession implements OpenIDConnectSessionInterface {
     $this->session->set('openid_connect_state', $token);
   }
 
+  /**
+   * {@inheritdoc}
+   */
+  public function retrieveNonce(bool $clear = TRUE): ?string {
+    $ret = $this->session->get('openid_connect_nonce');
+    if ($clear) {
+      $this->session->remove('openid_connect_nonce');
+    }
+    return $ret;
+  }
+
+  /**
+   * {@inheritdoc}
+   */
+  public function saveNonce(string $nonce): void {
+    $this->session->set('openid_connect_nonce', $nonce);
+  }
+
 }

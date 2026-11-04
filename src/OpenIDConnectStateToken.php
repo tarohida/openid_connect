@@ -45,7 +45,19 @@ class OpenIDConnectStateToken implements OpenIDConnectStateTokenInterface, Conta
   public function generateToken(): string {
     $state = Crypt::randomBytesBase64();
     $this->session->saveStateToken($state);
+    // Discards (retrieves and clears) the nonce of an abandoned flow, so it is
+    // never checked against the id_token of this flow.
+    $this->session->retrieveNonce();
     return $state;
+  }
+
+  /**
+   * {@inheritdoc}
+   */
+  public function generateNonce(): string {
+    $nonce = Crypt::randomBytesBase64();
+    $this->session->saveNonce($nonce);
+    return $nonce;
   }
 
   /**

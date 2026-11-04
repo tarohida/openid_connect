@@ -18,6 +18,17 @@ interface OpenIDConnectStateTokenInterface {
   public function generateToken(): string;
 
   /**
+   * Creates a nonce and stores it in the session for id_token validation.
+   *
+   * Call it after generateToken(), which discards the nonce of any earlier
+   * authorization request.
+   *
+   * @return string
+   *   A nonce to send in the authorization request.
+   */
+  public function generateNonce(): string;
+
+  /**
    * Confirms anti-forgery state token.
    *
    * @param string $state_token

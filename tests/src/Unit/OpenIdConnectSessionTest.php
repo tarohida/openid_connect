@@ -367,4 +367,56 @@ class OpenIdConnectSessionTest extends UnitTestCase {
     $session->saveExpireToken($token);
   }
 
+  /**
+   * Test the retrieveNonce method.
+   *
+   * @param bool $clear
+   *   Whether to clear the nonce.
+   *
+   * @dataProvider dataProviderForRetrievalMethods
+   */
+  public function testRetrieveNonce(bool $clear = TRUE): void {
+    $nonce = $this->randomString();
+    $this->session->expects($this->once())
+      ->method('get')
+      ->with('openid_connect_nonce')
+      ->willReturn($nonce);
+
+    $this->session->expects($clear ? $this->once() : $this->never())
+      ->method('remove')
+      ->with('openid_connect_nonce');
+
+    $session = new OpenIDConnectSession(
+      $this->configFactory,
+      $this->redirectDestination,
+      $this->session,
+      $this->languageManager,
+      $this->loggerFactory,
+      $this->requestContext,
+    );
+
+    $this->assertEquals($nonce, $session->retrieveNonce($clear));
+  }
+
+  /**
+   * Test the saveNonce method.
+   */
+  public function testSaveNonce(): void {
+    $nonce = $this->randomString();
+    $this->session->expects($this->once())
+      ->method('set')
+      ->with('openid_connect_nonce', $nonce);
+
+    $session = new OpenIDConnectSession(
+      $this->configFactory,
+      $this->redirectDestination,
+      $this->session,
+      $this->languageManager,
+      $this->loggerFactory,
+      $this->requestContext,
+    );
+
+    $session->saveNonce($nonce);
+  }
+
 }

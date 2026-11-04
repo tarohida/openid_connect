@@ -115,7 +115,10 @@ class OpenIDConnectIdTokenValidator implements OpenIDConnectIdTokenValidatorInte
 
     // 7. Nonce, when the authorization request carried one.
     if ($nonce !== NULL) {
-      if (!isset($claims['nonce']) || !is_string($claims['nonce']) || !hash_equals($nonce, $claims['nonce'])) {
+      if (!isset($claims['nonce'])) {
+        throw new IdTokenValidationException('The id_token has no "nonce" claim. The provider did not return the nonce of the authorization request.');
+      }
+      if (!is_string($claims['nonce']) || !hash_equals($nonce, $claims['nonce'])) {
         throw new IdTokenValidationException('The id_token "nonce" does not match the expected value.');
       }
     }

@@ -534,8 +534,17 @@ class OpenIDConnectIdTokenValidatorTest extends UnitTestCase {
     $claims = $this->validator($this->keys)->validate($token, self::JWKS_URI, self::ISSUER, self::AUDIENCE, ['RS256'], 'n-123');
     $this->assertSame('n-123', $claims['nonce']);
 
+    try {
+      $this->validator($this->keys)->validate($token, self::JWKS_URI, self::ISSUER, self::AUDIENCE, ['RS256'], 'wrong');
+      $this->fail('A wrong nonce must be rejected.');
+    }
+    catch (IdTokenValidationException $e) {
+      $this->assertStringContainsString('"nonce" does not match', $e->getMessage());
+    }
+
     $this->expectException(IdTokenValidationException::class);
-    $this->validator($this->keys)->validate($token, self::JWKS_URI, self::ISSUER, self::AUDIENCE, ['RS256'], 'wrong');
+    $this->expectExceptionMessage('no "nonce" claim');
+    $this->validator($this->keys)->validate($this->sign($this->baseClaims()), self::JWKS_URI, self::ISSUER, self::AUDIENCE, ['RS256'], 'n-123');
   }
 
   /**

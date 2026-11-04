@@ -490,6 +490,8 @@ class OpenIDConnect {
    *   FALSE when the login must be denied.
    */
   protected function validateIdToken(TokenResponse $response, ?IdTokenVerificationPolicy $policy) {
+    // The nonce is single use, even when the policy skips the check.
+    $nonce = $this->session->retrieveNonce();
     if ($policy === NULL || $policy === IdTokenVerificationPolicy::Disabled) {
       return TRUE;
     }
@@ -537,7 +539,8 @@ class OpenIDConnect {
         $jwks_uri,
         $issuer,
         $audience,
-        $plugin->getAllowedSigningAlgorithms()
+        $plugin->getAllowedSigningAlgorithms(),
+        $nonce
       );
     }
     catch (IdTokenValidationException $e) {

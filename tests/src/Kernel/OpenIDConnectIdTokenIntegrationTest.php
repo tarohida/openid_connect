@@ -119,7 +119,7 @@ class OpenIDConnectIdTokenIntegrationTest extends KernelTestBase {
       use RfcLoggerTrait;
 
       /**
-       * The collected [level, message template] pairs.
+       * The collected [level, message] pairs, placeholders replaced.
        *
        * @var array
        */
@@ -129,7 +129,8 @@ class OpenIDConnectIdTokenIntegrationTest extends KernelTestBase {
        * {@inheritdoc}
        */
       public function log($level, string|\Stringable $message, array $context = []): void {
-        $this->records[] = [$level, (string) $message];
+        $placeholders = array_filter($context, fn ($value, $key): bool => is_string($key) && str_starts_with($key, '@') && is_scalar($value), ARRAY_FILTER_USE_BOTH);
+        $this->records[] = [$level, strtr((string) $message, $placeholders)];
       }
 
     };
@@ -381,6 +382,91 @@ class OpenIDConnectIdTokenIntegrationTest extends KernelTestBase {
 
     $this->assertLogged('id_token validation failed', FALSE);
     $this->assertLogged('No email address provided', TRUE);
+  }
+
+  /**
+   * Data provider for testNonce().
+   *
+   * @return array
+   *   The policy, the nonce stored in the session, the nonce claim of the
+   *   token, whether the login must pass the verification gate, the
+   *   expected policy log message, and the expected nonce error.
+   */
+  public static function nonceProvider(): array {
+    $warn = 'login allowed, policy is "warn"';
+    return [
+      'strict, matching nonce' => ['strict', 'flow-nonce', 'flow-nonce', TRUE, NULL, NULL],
+      'strict, wrong nonce' => [
+        'strict', 'flow-nonce', 'replayed-nonce', FALSE, 'Login denied', '"nonce" does not match',
+      ],
+      'strict, nonce missing from the token' => [
+        'strict', 'flow-nonce', NULL, FALSE, 'Login denied', 'no "nonce" claim',
+      ],
+      'warn, matching nonce' => ['warn', 'flow-nonce', 'flow-nonce', TRUE, NULL, NULL],
+      'warn, wrong nonce' => ['warn', 'flow-nonce', 'replayed-nonce', TRUE, $warn, '"nonce" does not match'],
+      'warn, nonce missing from the token' => ['warn', 'flow-nonce', NULL, TRUE, $warn, 'no "nonce" claim'],
+      // A request without a nonce, for example from a client that overrides
+      // getUrlOptions(), has nothing to check.
+      'strict, no session nonce, token with nonce' => ['strict', NULL, 'any-nonce', TRUE, NULL, NULL],
+      'strict, no session nonce, token without nonce' => ['strict', NULL, NULL, TRUE, NULL, NULL],
+    ];
+  }
+
+  /**
+   * The nonce of the authorization request is checked, then consumed.
+   *
+   * @param string $policy
+   *   The verification policy.
+   * @param string|null $session_nonce
+   *   The nonce stored in the session, or NULL for none.
+   * @param string|null $token_nonce
+   *   The nonce claim of the id_token, or NULL for none.
+   * @param bool $expect_proceed
+   *   Whether the login must pass the verification gate.
+   * @param string|null $expected_log
+   *   A substring of the expected verification log message, or NULL.
+   * @param string|null $expected_error
+   *   A substring of the expected nonce error, or NULL.
+   *
+   * @covers ::completeAuthorization
+   * @covers ::validateIdToken
+   * @dataProvider nonceProvider
+   */
+  public function testNonce(string $policy, ?string $session_nonce, ?string $token_nonce, bool $expect_proceed, ?string $expected_log, ?string $expected_error): void {
+    $this->mockHandler->append(new Response(200, [], json_encode($this->jwks)));
+    $client = $this->createClient('nonce_' . $policy, $policy);
+    $session = $this->container->get('openid_connect.session');
+    if ($session_nonce !== NULL) {
+      $session->saveNonce($session_nonce);
+    }
+
+    $claims = $token_nonce === NULL ? [] : ['nonce' => $token_nonce];
+    $this->assertFalse($this->authorize($client, $this->signIdToken($this->providerKey, $claims)));
+
+    $this->assertLogged('No email address provided', $expect_proceed);
+    if ($expected_log === NULL) {
+      $this->assertLogged('id_token validation failed', FALSE);
+    }
+    else {
+      $this->assertLogged($expected_log, TRUE);
+      $this->assertLogged($expected_error, TRUE);
+    }
+    $this->assertNull($session->retrieveNonce(FALSE), 'The nonce is single use.');
+  }
+
+  /**
+   * The nonce is consumed even when the policy skips verification.
+   *
+   * @covers ::validateIdToken
+   */
+  public function testNonceConsumedWhenVerificationDisabled(): void {
+    $client = $this->createClient('nonce_disabled', 'disabled');
+    $session = $this->container->get('openid_connect.session');
+    $session->saveNonce('flow-nonce');
+
+    $this->assertFalse($this->authorize($client, $this->signIdToken($this->providerKey)));
+
+    $this->assertNull($session->retrieveNonce(FALSE));
   }
 
 }
