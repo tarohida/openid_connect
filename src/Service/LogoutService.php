@@ -56,18 +56,22 @@ class LogoutService {
       return $response;
     }
 
-    // If the user isn't mapped to any OpenID Clients, return the default.
-    if (!$this->hasMappedUsers()) {
+    // A provider login records its client and ID token in the session.
+    // Sessions that started before the client was recorded hold only the ID
+    // token. The session remains after the user disconnected the client.
+    // Other users need an OpenID Connect mapping.
+    if (
+      $this->session->retrieveClientName() === NULL &&
+      empty($this->session->retrieveIdToken()) &&
+      !$this->hasMappedUsers()
+    ) {
       return $response;
     }
 
-    // Get the openid connect client used for the login.
+    // Get the openid connect client used for the login. This is NULL when it
+    // is unknown. The logout redirect still applies, but there is no provider
+    // session to end, and the alter hook does not run.
     $provider = $this->getLoginProvider();
-    // Guard the provider. If the user is not connected to OpenID
-    // then we want to default the logout.
-    if (is_null($provider)) {
-      return $response;
-    }
     $logoutRedirectUrl = $this->getLogoutRedirectUrl();
     // No ID token means the user logged in with a local password. There is
     // no provider session to end, and providers may reject the request
@@ -84,44 +88,46 @@ class LogoutService {
       $response->addCacheableDependency($generatedUrl);
     }
 
-    if (
-      $this->isEndSessionEnabled() &&
-      !empty($idToken) &&
-      $this->providerHasEndSessionEndpoint($provider)
-    ) {
-      // This will override the redirect only, which is expected.
-      $urlOptions = [
-        'query' => ['id_token_hint' => $idToken],
-      ];
-      if ($logoutRedirectUrl) {
-        $urlOptions['query']['post_logout_redirect_uri'] = $logoutRedirectUrl->setAbsolute()->toString(TRUE)->getGeneratedUrl();
+    // End the provider session only after a provider login.
+    if ($this->isEndSessionEnabled() && !empty($idToken)) {
+      if ($provider === NULL) {
+        // The client used for the login was deleted or was not recorded.
+        $this->loggerChannelFactory->get('openid_connect')->warning(
+          'The client used for the login is unknown. Drupal session was expired, but the session at the identity provider remains.'
+        );
       }
-      $redirectUrl = Url::fromUri($this->getProviderEndSessionEndpoint($provider), $urlOptions)->toString(TRUE);
-      $response = new TrustedRedirectResponse($redirectUrl->getGeneratedUrl());
-      $response->addCacheableDependency($redirectUrl);
-    }
-
-    // If the end session is expected and the provider doesn't
-    // have an endpoint configured, write to the logs of a misconfiguration.
-    if (
-      $this->isEndSessionEnabled() &&
-      !empty($idToken) &&
-      !$this->providerHasEndSessionEndpoint($provider)
-    ) {
-      // Alert the logs of a misconfiguration.
-      $this->loggerChannelFactory->get('openid_connect')->warning(
-        sprintf('%s does not support log out. Drupal session was expired, but the session at the identity provider remains.', $provider->label())
-      );
+      elseif ($this->providerHasEndSessionEndpoint($provider)) {
+        // This will override the redirect only, which is expected.
+        $urlOptions = [
+          'query' => ['id_token_hint' => $idToken],
+        ];
+        if ($logoutRedirectUrl) {
+          $urlOptions['query']['post_logout_redirect_uri'] = $logoutRedirectUrl->setAbsolute()->toString(TRUE)->getGeneratedUrl();
+        }
+        $redirectUrl = Url::fromUri($this->getProviderEndSessionEndpoint($provider), $urlOptions)->toString(TRUE);
+        $response = new TrustedRedirectResponse($redirectUrl->getGeneratedUrl());
+        $response->addCacheableDependency($redirectUrl);
+      }
+      else {
+        // The provider has no end session endpoint. Log the misconfiguration.
+        $this->loggerChannelFactory->get('openid_connect')->warning(
+          sprintf('%s does not support log out. Drupal session was expired, but the session at the identity provider remains.', $provider->label())
+        );
+      }
     }
 
     // The redirect depends on the session, and the end session URL carries
     // the ID token. Never cache it, even if the logout route allows caching.
     $response->getCacheableMetadata()->setCacheMaxAge(0);
 
-    $clientName = $provider?->id() ?? 'unknown';
+    // Hook implementations load the client from the context. Without a known
+    // client, there is nothing to pass.
+    if ($provider === NULL) {
+      return $response;
+    }
 
     $rsp = ['response' => &$response];
-    $context = ['client' => $clientName];
+    $context = ['client' => $provider->id()];
     $this->moduleHandler->alter('openid_connect_redirect_logout', $rsp, $context);
 
     return $response;
@@ -223,11 +229,21 @@ class LogoutService {
    *   All openid connect user mappings for the logged in user.
    */
   protected function getMappedUsers(): array {
-    return $this->authmap->getAll((int) $this->currentUser->id());
+    // The authmap also holds mappings of other externalauth modules.
+    return array_filter(
+      $this->authmap->getAll((int) $this->currentUser->id()),
+      static fn (string $provider): bool => str_starts_with($provider, 'openid_connect.'),
+      ARRAY_FILTER_USE_KEY,
+    );
   }
 
   /**
-   * Get the assumed provider that the user logged in with.
+   * Get the provider that the user logged in with.
+   *
+   * The client is recorded in the session at login. Sessions without a
+   * recorded client, such as sessions that started before the client was
+   * recorded, use the mapped client only when the user is mapped to exactly
+   * one client.
    *
    * @return \Drupal\openid_connect\OpenIDConnectClientEntityInterface|null
    *   The openid connect provider or null if not found.
@@ -236,30 +252,46 @@ class LogoutService {
    * @throws \Drupal\Component\Plugin\Exception\PluginNotFoundException
    */
   protected function getLoginProvider(): ?OpenIDConnectClientEntityInterface {
-    // @todo The fact that the user has a connected account doesn't necessarily
-    // mean that it was used for the login. This info should probably be kept
-    // in the session.
-    $provider = NULL;
-    foreach (array_keys($this->getMappedUsers()) as $mappedUserKey) {
-      // Removing the 'openid_connect.' prefix (which is 15 characters long)
-      // This will provide the client name as it was stored in the
-      // external authmap table.
-      $client_name = substr($mappedUserKey, 15);
-      if (empty($client_name)) {
-        continue;
-      }
-      $entities = $this->entityTypeManager
-        ->getStorage('openid_connect_client')
-        ->loadByProperties(['id' => $client_name]);
-
-      // If there is a provider, set it and break the loop.
-      if (!empty($entities)) {
-        $provider = current($entities);
-        break;
-      }
+    $client_name = $this->session->retrieveClientName();
+    if (empty($client_name)) {
+      return $this->getAssumedLoginProvider();
     }
 
-    return $provider;
+    // The session still holds the ID token of this client, also when the
+    // user disconnected the account.
+    return $this->entityTypeManager
+      ->getStorage('openid_connect_client')
+      ->load($client_name);
+  }
+
+  /**
+   * Get the only mapped provider of the logged in user.
+   *
+   * This keeps the logout behavior for sessions that do not record the client
+   * used for the login. With more than one mapped client, the client used for
+   * the login is unknown, so no provider is returned.
+   *
+   * @return \Drupal\openid_connect\OpenIDConnectClientEntityInterface|null
+   *   The only mapped openid connect provider, or null if there is none or
+   *   more than one.
+   *
+   * @throws \Drupal\Component\Plugin\Exception\InvalidPluginDefinitionException
+   * @throws \Drupal\Component\Plugin\Exception\PluginNotFoundException
+   *
+   * @todo Remove in openid_connect:4.0.0. All sessions then record the client
+   *   used for the login.
+   */
+  protected function getAssumedLoginProvider(): ?OpenIDConnectClientEntityInterface {
+    $mapped_providers = array_keys($this->getMappedUsers());
+    if (count($mapped_providers) !== 1) {
+      return NULL;
+    }
+
+    // Remove the 'openid_connect.' prefix to get the client ID.
+    $client_name = substr($mapped_providers[0], strlen('openid_connect.'));
+    return $this->entityTypeManager
+      ->getStorage('openid_connect_client')
+      ->load($client_name);
   }
 
 }

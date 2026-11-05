@@ -357,6 +357,24 @@ class OpenIDConnectSession implements OpenIDConnectSessionInterface {
   /**
    * {@inheritdoc}
    */
+  public function retrieveClientName(bool $clear = FALSE) : ?string {
+    $ret = $this->session->get('openid_connect_client_name');
+    if ($clear) {
+      $this->session->remove('openid_connect_client_name');
+    }
+    return $ret;
+  }
+
+  /**
+   * {@inheritdoc}
+   */
+  public function saveClientName(string $client_name): void {
+    $this->session->set('openid_connect_client_name', $client_name);
+  }
+
+  /**
+   * {@inheritdoc}
+   */
   public function retrieveNonce(bool $clear = TRUE): ?string {
     $ret = $this->session->get('openid_connect_nonce');
     if ($clear) {

@@ -313,6 +313,36 @@ class OpenIdConnectSessionTest extends UnitTestCase {
   }
 
   /**
+   * Test the retrieveClientName method.
+   *
+   * @param bool $clear
+   *   Whether to clear the client name.
+   *
+   * @dataProvider dataProviderForRetrievalMethods
+   */
+  public function testRetrieveClientName(bool $clear = TRUE): void {
+    $client_name = $this->randomString();
+    $this->session->expects($this->once())
+      ->method('get')
+      ->with('openid_connect_client_name')
+      ->willReturn($client_name);
+
+    if ($clear) {
+      $this->session->expects($this->once())
+        ->method('remove')
+        ->with('openid_connect_client_name');
+    }
+    else {
+      $this->session->expects($this->never())
+        ->method('remove');
+    }
+
+    $session = new OpenIDConnectSession($this->configFactory, $this->redirectDestination, $this->session, $this->languageManager, $this->loggerFactory, $this->requestContext);
+
+    $this->assertEquals($client_name, $session->retrieveClientName($clear));
+  }
+
+  /**
    * Test the retrieveDestination method.
    *
    * @return array
@@ -365,6 +395,20 @@ class OpenIdConnectSessionTest extends UnitTestCase {
     );
 
     $session->saveExpireToken($token);
+  }
+
+  /**
+   * Test the saveClientName method.
+   */
+  public function testSaveClientName(): void {
+    $client_name = $this->randomString();
+    $this->session->expects($this->once())
+      ->method('set')
+      ->with('openid_connect_client_name', $client_name);
+
+    $session = new OpenIDConnectSession($this->configFactory, $this->redirectDestination, $this->session, $this->languageManager, $this->loggerFactory, $this->requestContext);
+
+    $session->saveClientName($client_name);
   }
 
   /**

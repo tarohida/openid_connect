@@ -14,3 +14,4 @@ urlsafe
 algs
 maxage
 octocat
+samlauth

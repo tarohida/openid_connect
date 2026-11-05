@@ -158,6 +158,25 @@ interface OpenIDConnectSessionInterface {
   public function saveStateToken(string $token);
 
   /**
+   * Get the ID of the client used for the login from the session.
+   *
+   * @param bool $clear
+   *   The value is cleared from the session, if this is set to TRUE.
+   *
+   * @return string|null
+   *   The client entity ID.
+   */
+  public function retrieveClientName(bool $clear = FALSE): ?string;
+
+  /**
+   * Save the ID of the client used for the login in the session.
+   *
+   * @param string $client_name
+   *   The client entity ID.
+   */
+  public function saveClientName(string $client_name): void;
+
+  /**
    * Get the nonce of the current authorization request from the session.
    *
    * @param bool $clear

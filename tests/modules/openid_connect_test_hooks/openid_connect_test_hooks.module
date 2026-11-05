@@ -123,13 +123,21 @@ function openid_connect_test_hooks_openid_connect_post_authorize(UserInterface $
  * Implements hook_user_login().
  *
  * When the state key `openid_connect_test_hooks.seed_id_token` holds a string,
- * saves it as the session ID token. This simulates a login through a provider
- * for tests that log in with a password.
+ * saves it as the session ID token. When the state key
+ * `openid_connect_test_hooks.seed_client_name` holds a string, saves it as the
+ * session client name. This simulates a login through a provider for tests
+ * that log in with a password.
  */
 function openid_connect_test_hooks_user_login(UserInterface $account): void {
-  $id_token = \Drupal::state()->get('openid_connect_test_hooks.seed_id_token');
+  $state = \Drupal::state();
+  $session = \Drupal::service('openid_connect.session');
+  $id_token = $state->get('openid_connect_test_hooks.seed_id_token');
   if (is_string($id_token) && $id_token !== '') {
-    \Drupal::service('openid_connect.session')->saveIdToken($id_token);
+    $session->saveIdToken($id_token);
+  }
+  $client_name = $state->get('openid_connect_test_hooks.seed_client_name');
+  if (is_string($client_name) && $client_name !== '') {
+    $session->saveClientName($client_name);
   }
 }
 

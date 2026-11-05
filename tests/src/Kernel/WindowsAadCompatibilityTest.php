@@ -8,12 +8,14 @@ use Drupal\Core\Form\FormState;
 use Drupal\Core\Http\ClientFactory;
 use Drupal\Core\Logger\RfcLoggerTrait;
 use Drupal\Core\Render\Element;
+use Drupal\Core\Url;
 use Drupal\KernelTests\KernelTestBase;
 use Drupal\openid_connect\IdTokenVerificationPolicy;
 use Drupal\openid_connect\OpenIDConnectClientEntityInterface;
 use Drupal\openid_connect\Plugin\OpenIDConnectIdTokenClientInterface;
 use Drupal\openid_connect_windows_aad\Plugin\OpenIDConnectClient\WindowsAad;
 use Drupal\Tests\SchemaCheckTestTrait;
+use Drupal\Tests\user\Traits\UserCreationTrait;
 use Firebase\JWT\JWT;
 use GuzzleHttp\Client;
 use GuzzleHttp\Handler\MockHandler;
@@ -35,6 +37,7 @@ use Psr\Log\LoggerInterface;
 class WindowsAadCompatibilityTest extends KernelTestBase {
 
   use SchemaCheckTestTrait;
+  use UserCreationTrait;
 
   /**
    * {@inheritdoc}
@@ -74,6 +77,11 @@ class WindowsAadCompatibilityTest extends KernelTestBase {
    * The key id published in the mocked JWKS.
    */
   protected const KID = 'aad-test-key';
+
+  /**
+   * The end session endpoint of the tenant.
+   */
+  protected const END_SESSION = 'https://login.microsoftonline.com/' . self::TENANT . '/oauth2/v2.0/logout';
 
   /**
    * The provider's RSA private key, as a PEM string.
@@ -322,6 +330,95 @@ class WindowsAadCompatibilityTest extends KernelTestBase {
 
     $this->assertLogged('id_token validation failed', FALSE);
     $this->assertLogged('No email address provided', TRUE);
+  }
+
+  /**
+   * The Windows AAD logout alter hook adds the login hint of the ID token.
+   *
+   * @see https://www.drupal.org/project/openid_connect/issues/3518675
+   */
+  public function testLogoutAddsLogoutHint(): void {
+    $id_token = $this->signIdToken($this->providerKey, ['login_hint' => 'aad-login-hint']);
+    $response = $this->logout(['aad_a', 'aad_b'], $id_token, 'aad_b');
+
+    $this->assertStringStartsWith(self::END_SESSION . '?', $response->getTargetUrl());
+    parse_str(parse_url($response->getTargetUrl(), PHP_URL_QUERY), $query);
+    $this->assertSame($id_token, $query['id_token_hint']);
+    $this->assertSame('aad-login-hint', $query['logout_hint']);
+  }
+
+  /**
+   * Logout works with the Windows AAD hook when the login client is unknown.
+   *
+   * The Windows AAD hook loads the client from $context['client'] without a
+   * NULL check. The hook must not run without a known client.
+   *
+   * @param string[] $mappedClients
+   *   The client IDs the user is mapped to.
+   * @param bool $hasIdToken
+   *   Whether the session holds an ID token.
+   * @param string|null $sessionClient
+   *   The client ID recorded in the session, or NULL for none.
+   *
+   * @see https://www.drupal.org/project/openid_connect/issues/3518675
+   *
+   * @dataProvider providerLogoutUnknownClient
+   */
+  public function testLogoutUnknownClient(array $mappedClients, bool $hasIdToken, ?string $sessionClient): void {
+    $id_token = $hasIdToken ? $this->signIdToken($this->providerKey, ['login_hint' => 'aad-login-hint']) : NULL;
+    $response = $this->logout($mappedClients, $id_token, $sessionClient);
+
+    $this->assertSame(Url::fromUri('internal:/bye')->toString(), parse_url($response->getTargetUrl(), PHP_URL_PATH));
+  }
+
+  /**
+   * Data provider for testLogoutUnknownClient().
+   */
+  public static function providerLogoutUnknownClient(): array {
+    return [
+      'password login, two mappings' => [['aad_a', 'aad_b'], FALSE, NULL],
+      'no session client, two mappings' => [['aad_a', 'aad_b'], TRUE, NULL],
+      'session client deleted' => [['aad_a'], TRUE, 'deleted_client'],
+    ];
+  }
+
+  /**
+   * Builds the logout response for a user mapped to Windows AAD clients.
+   *
+   * @param string[] $mappedClients
+   *   The client IDs the user is mapped to. Each is created with an end
+   *   session endpoint.
+   * @param string|null $idToken
+   *   The ID token in the session, or NULL for none.
+   * @param string|null $sessionClient
+   *   The client ID recorded in the session, or NULL for none.
+   *
+   * @return \Symfony\Component\HttpFoundation\RedirectResponse
+   *   The logout response.
+   */
+  protected function logout(array $mappedClients, ?string $idToken, ?string $sessionClient) {
+    $this->config('openid_connect.settings')
+      ->set('end_session_enabled', TRUE)
+      ->set('redirect_logout', '/bye')
+      ->save();
+
+    $account = $this->createUser();
+    $this->setCurrentUser($account);
+    $authmap = $this->container->get('externalauth.authmap');
+    foreach ($mappedClients as $client_id) {
+      $this->createClient($client_id, ['end_session_endpoint' => self::END_SESSION]);
+      $authmap->save($account, 'openid_connect.' . $client_id, 'remote-' . $client_id);
+    }
+    $session = $this->container->get('openid_connect.session');
+    if ($idToken !== NULL) {
+      $session->saveIdToken($idToken);
+    }
+    if ($sessionClient !== NULL) {
+      $session->saveClientName($sessionClient);
+    }
+
+    return $this->container->get('Drupal\openid_connect\Service\LogoutService')
+      ->getLogoutRedirectResponse();
   }
 
   /**

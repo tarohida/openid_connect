@@ -5,14 +5,13 @@ declare(strict_types=1);
 namespace Drupal\Tests\openid_connect\Functional;
 
 use Drupal\Core\Url;
-use Drupal\Tests\BrowserTestBase;
 
 /**
  * Test the login form openid_connect alterations.
  *
  * @group openid_connect
  */
-class LogoutUserTest extends BrowserTestBase {
+class LogoutUserTest extends OpenIdConnectTestBase {
 
   use OpenIdClientTestTrait;
 
@@ -125,6 +124,7 @@ class LogoutUserTest extends BrowserTestBase {
     $authmap->save($account, sprintf('openid_connect.%s', self::CLIENT_ID), $this->randomMachineName());
     // Simulate a login through the provider.
     \Drupal::state()->set('openid_connect_test_hooks.seed_id_token', 'test-id-token');
+    \Drupal::state()->set('openid_connect_test_hooks.seed_client_name', self::CLIENT_ID);
 
     // Confirm a valid logout redirects to the end session endpoint.
     $this->drupalLogin($account);
@@ -255,6 +255,73 @@ class LogoutUserTest extends BrowserTestBase {
     else {
       $this->assertSame($this->baseUrl . $postLogoutPath, $query['post_logout_redirect_uri'] ?? NULL);
     }
+  }
+
+  /**
+   * Test logout of a user connected to multiple clients.
+   *
+   * The client recorded in the session at login selects the end session
+   * endpoint, also after the user disconnected it or all clients. Without a
+   * recorded client, no provider session is ended.
+   *
+   * @see https://www.drupal.org/project/openid_connect/issues/3518675
+   */
+  public function testLogoutWithMultipleClients(): void {
+    $this->toggleEndSessionSetting(TRUE);
+    $state = \Drupal::state();
+
+    $endpoints_a = $this->createTestClient('client_a', 'Client A')->getPlugin()->getEndpoints();
+    $endpoints_b = $this->createTestClient('client_b', 'Client B')->getPlugin()->getEndpoints();
+    $this->assertNotEquals($endpoints_a['end_session'], $endpoints_b['end_session']);
+
+    $account = $this->createUser();
+    $authmap = \Drupal::service('externalauth.authmap');
+    $authmap->save($account, 'openid_connect.client_a', $this->randomMachineName());
+    $authmap->save($account, 'openid_connect.client_b', $this->randomMachineName());
+    $state->set('openid_connect_test_hooks.seed_id_token', 'test-id-token');
+
+    foreach (['client_a' => $endpoints_a, 'client_b' => $endpoints_b] as $client_id => $endpoints) {
+      $state->set('openid_connect_test_hooks.seed_client_name', $client_id);
+      $this->drupalLogin($account);
+      $this->drupalGet('user');
+      $this->getSession()->getPage()->clickLink('Log out');
+      $this->assertEndSessionRedirect($endpoints['end_session'], 'test-id-token');
+      $this->assertFalse($this->drupalUserIsLoggedIn($account));
+      $this->drupalResetSession();
+    }
+
+    // The session client ends its provider session, also after the user
+    // disconnected it.
+    $state->set('openid_connect_test_hooks.seed_client_name', 'client_a');
+    $this->drupalLogin($account);
+    $authmap->delete((int) $account->id(), 'openid_connect.client_a');
+    $this->drupalGet('user');
+    $this->getSession()->getPage()->clickLink('Log out');
+    $this->assertEndSessionRedirect($endpoints_a['end_session'], 'test-id-token');
+    $this->assertFalse($this->drupalUserIsLoggedIn($account));
+    $this->drupalResetSession();
+
+    // The same applies after the user disconnected all clients.
+    $state->set('openid_connect_test_hooks.seed_client_name', 'client_b');
+    $this->drupalLogin($account);
+    $authmap->delete((int) $account->id());
+    $this->drupalGet('user');
+    $this->getSession()->getPage()->clickLink('Log out');
+    $this->assertEndSessionRedirect($endpoints_b['end_session'], 'test-id-token');
+    $this->assertFalse($this->drupalUserIsLoggedIn($account));
+    $this->drupalResetSession();
+    $authmap->save($account, 'openid_connect.client_a', $this->randomMachineName());
+    $authmap->save($account, 'openid_connect.client_b', $this->randomMachineName());
+
+    // Without a recorded client, the client used for the login is unknown.
+    // The logout redirect from configuration still applies.
+    $state->delete('openid_connect_test_hooks.seed_client_name');
+    $this->setRedirectLogoutUrl('/path/to/redirect');
+    $this->drupalLogin($account);
+    $this->drupalGet('user');
+    $this->getSession()->getPage()->clickLink('Log out');
+    $this->assertSession()->addressEquals('/path/to/redirect');
+    $this->assertFalse($this->drupalUserIsLoggedIn($account));
   }
 
 }

@@ -680,6 +680,9 @@ class OpenIDConnect {
     }
 
     $this->externalAuth->userLoginFinalize($account, $context['sub'], 'openid_connect.' . $client->id());
+    // Record the client used for this login. The logout service uses it to
+    // find the provider session to end.
+    $this->session->saveClientName($client->id());
     if (isset($tokens['id_token'])) {
       $this->session->saveIdToken($tokens['id_token']);
     }
