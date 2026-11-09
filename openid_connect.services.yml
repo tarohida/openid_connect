@@ -60,6 +60,16 @@ services:
       # Wire arguments manually until externalauth provides autowiring aliases.
       $authmap: '@externalauth.authmap'
 
+  Drupal\openid_connect\Service\LogoutStateToken: ~
+
+  Drupal\openid_connect\EventSubscriber\LogoutSubscriber:
+    tags:
+      - { name: event_subscriber }
+
+  # Drupal 11.1+ registers hook classes on its own. Drupal 10 calls this
+  # service from the #[LegacyHook] implementations in openid_connect.module.
+  Drupal\openid_connect\Hook\LogoutHooks: ~
+
   Drupal\openid_connect\ParamConverter\OpenIDConnectEntityConverter:
     class: Drupal\openid_connect\ParamConverter\OpenIDConnectEntityConverter
     tags:

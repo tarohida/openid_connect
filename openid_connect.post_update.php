@@ -46,3 +46,11 @@ function openid_connect_post_update_add_id_token_verification_settings(): string
 
   return "Added the id_token verification settings (policy: warn) to $updated OpenID Connect client(s).";
 }
+
+/**
+ * Rebuild the router and container for the core logout routes.
+ */
+function openid_connect_post_update_core_logout_routes_3291799(): void {
+  // Leaving empty will trigger a cache rebuild.
+  // @see https://www.drupal.org/project/openid_connect/issues/3291799
+}

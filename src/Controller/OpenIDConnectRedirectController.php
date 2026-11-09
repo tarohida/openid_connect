@@ -22,7 +22,6 @@ use Drupal\openid_connect\OpenIDConnectClientEntityInterface;
 use Drupal\openid_connect\OpenIDConnectSessionInterface;
 use Drupal\openid_connect\OpenIDConnectStateTokenInterface;
 use Drupal\openid_connect\Plugin\OpenIDConnectClientInterface;
-use Drupal\openid_connect\Service\LogoutService;
 use Symfony\Component\DependencyInjection\ContainerInterface;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\RequestStack;
@@ -119,13 +118,6 @@ class OpenIDConnectRedirectController implements ContainerInjectionInterface, Ac
   protected $claims;
 
   /**
-   * The logout service.
-   *
-   * @var \Drupal\openid_connect\Service\LogoutService
-   */
-  protected $openIdLogoutService;
-
-  /**
    * The constructor.
    *
    * @param \Drupal\openid_connect\OpenIDConnect $openid_connect
@@ -150,8 +142,6 @@ class OpenIDConnectRedirectController implements ContainerInjectionInterface, Ac
    *   The entity type manager.
    * @param \Drupal\openid_connect\OpenIDConnectClaims $claims
    *   The OpenID claims service.
-   * @param \Drupal\openid_connect\Service\LogoutService $openid_logout_service
-   *   The logout service for openid connect.
    */
   public function __construct(
     OpenIDConnect $openid_connect,
@@ -165,7 +155,6 @@ class OpenIDConnectRedirectController implements ContainerInjectionInterface, Ac
     LanguageManagerInterface $language_manager,
     EntityTypeManagerInterface $entity_type_manager,
     OpenIDConnectClaims $claims,
-    LogoutService $openid_logout_service,
   ) {
     $this->openIDConnect = $openid_connect;
     $this->stateToken = $state_token;
@@ -178,7 +167,6 @@ class OpenIDConnectRedirectController implements ContainerInjectionInterface, Ac
     $this->languageManager = $language_manager;
     $this->entityTypeManager = $entity_type_manager;
     $this->claims = $claims;
-    $this->openIdLogoutService = $openid_logout_service;
   }
 
   /**
@@ -197,7 +185,6 @@ class OpenIDConnectRedirectController implements ContainerInjectionInterface, Ac
       $container->get('language_manager'),
       $container->get('entity_type.manager'),
       $container->get('openid_connect.claims'),
-      $container->get('Drupal\openid_connect\Service\LogoutService')
     );
   }
 
@@ -430,17 +417,6 @@ class OpenIDConnectRedirectController implements ContainerInjectionInterface, Ac
     }
 
     return FALSE;
-  }
-
-  /**
-   * Redirect after logout.
-   */
-  public function redirectLogout(): RedirectResponse {
-    // Get the expected redirect response.
-    $response = $this->openIdLogoutService->getLogoutRedirectResponse();
-    // Logout from Drupal.
-    user_logout();
-    return $response;
   }
 
 }

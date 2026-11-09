@@ -9,11 +9,14 @@ use Drupal\Core\Logger\RfcLogLevel;
 use Drupal\Core\Url;
 use Drupal\KernelTests\KernelTestBase;
 use Drupal\externalauth\AuthmapInterface;
+use Drupal\openid_connect\Http\EndSessionRedirectResponse;
+use Drupal\openid_connect\Service\LogoutService;
 use Drupal\Tests\openid_connect\Functional\OpenIdClientTestTrait;
 use Drupal\Tests\user\Traits\UserCreationTrait;
 use Drupal\user\Entity\User;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 use Psr\Log\AbstractLogger;
+use Symfony\Component\HttpFoundation\RedirectResponse;
 
 /**
  * Tests the logout redirect built by the logout service.
@@ -102,7 +105,7 @@ class LogoutServiceTest extends KernelTestBase {
    * @param bool $expectWarning
    *   Whether a missing end session endpoint warning is expected.
    *
-   * @covers ::getLogoutRedirectResponse
+   * @covers ::getProviderLogoutResponse
    * @dataProvider providerLogoutRedirect
    */
   public function testLogoutRedirect(bool $endSessionEnabled, bool $hasIdToken, bool $hasEndpoint, bool $isMapped, string $redirectLogout, string $expected, bool $expectWarning): void {
@@ -133,11 +136,11 @@ class LogoutServiceTest extends KernelTestBase {
       $session->saveClientName(self::CLIENT_ID);
     }
 
-    $response = $this->container->get('Drupal\openid_connect\Service\LogoutService')
-      ->getLogoutRedirectResponse();
+    $response = $this->getLogoutResponse();
     $target = parse_url($response->getTargetUrl());
 
     if ($expected === 'end_session') {
+      $this->assertInstanceOf(EndSessionRedirectResponse::class, $response);
       $this->assertStringStartsWith(self::END_SESSION . '?', $response->getTargetUrl());
       parse_str($target['query'], $query);
       $this->assertSame('test-id-token', $query['id_token_hint']);
@@ -149,6 +152,7 @@ class LogoutServiceTest extends KernelTestBase {
       }
     }
     else {
+      $this->assertNotInstanceOf(EndSessionRedirectResponse::class, $response);
       $this->assertSame(Url::fromUri('internal:' . $expected)->toString(), $target['path']);
     }
 
@@ -168,13 +172,13 @@ class LogoutServiceTest extends KernelTestBase {
    *   The client ID recorded in the session, or NULL for none.
    * @param string|null $expectedClient
    *   The client whose end session endpoint is expected, or NULL to expect
-   *   the logout redirect.
+   *   no response, so core's logout applies.
    * @param bool $expectWarning
    *   Whether an unknown client warning is expected.
    *
    * @see https://www.drupal.org/project/openid_connect/issues/3518675
    *
-   * @covers ::getLogoutRedirectResponse
+   * @covers ::getProviderLogoutResponse
    * @dataProvider providerSessionClient
    */
   public function testSessionClient(array $mappedClients, ?string $sessionClient, ?string $expectedClient, bool $expectWarning): void {
@@ -197,13 +201,13 @@ class LogoutServiceTest extends KernelTestBase {
       $session->saveClientName($sessionClient);
     }
 
-    $response = $this->container->get('Drupal\openid_connect\Service\LogoutService')
-      ->getLogoutRedirectResponse();
+    $response = $this->getLogoutService()->getProviderLogoutResponse();
     if ($expectedClient !== NULL) {
       $this->assertStringStartsWith('http://localhost/endsession/' . $expectedClient . '?', $response->getTargetUrl());
     }
     else {
-      $this->assertSame(Url::fromUri('internal:/bye')->toString(), parse_url($response->getTargetUrl())['path']);
+      // Without a known client, core's logout response applies.
+      $this->assertNull($response);
     }
     $this->assertCount($expectWarning ? 1 : 0, $this->warnings, implode("\n", $this->warnings));
     if ($expectWarning) {
@@ -237,7 +241,7 @@ class LogoutServiceTest extends KernelTestBase {
    *
    * @see https://www.drupal.org/project/openid_connect/issues/3518675
    *
-   * @covers ::getLogoutRedirectResponse
+   * @covers ::getProviderLogoutResponse
    */
   public function testOtherExternalauthProvider(): void {
     $this->config('openid_connect.settings')
@@ -250,8 +254,7 @@ class LogoutServiceTest extends KernelTestBase {
     $this->container->get('externalauth.authmap')
       ->save($account, 'samlauth', 'remote-user');
 
-    $response = $this->container->get('Drupal\openid_connect\Service\LogoutService')
-      ->getLogoutRedirectResponse();
+    $response = $this->getLogoutResponse();
     $this->assertSame(Url::fromUri('internal:/')->toString(), parse_url($response->getTargetUrl())['path']);
   }
 
@@ -260,7 +263,7 @@ class LogoutServiceTest extends KernelTestBase {
    *
    * @see https://www.drupal.org/project/openid_connect/issues/3630755
    *
-   * @covers ::getLogoutRedirectResponse
+   * @covers ::getProviderLogoutResponse
    */
   public function testLogoutWithStrictAuthmap(): void {
     // A mock keeps the interface signature, getAll(int $uid).
@@ -275,9 +278,145 @@ class LogoutServiceTest extends KernelTestBase {
     $this->assertIsString($account->id());
     $this->setCurrentUser($account);
 
-    $response = $this->container->get('Drupal\openid_connect\Service\LogoutService')
-      ->getLogoutRedirectResponse();
+    $response = $this->getLogoutResponse();
     $this->assertSame(Url::fromUri('internal:/')->toString(), parse_url($response->getTargetUrl())['path']);
+  }
+
+  /**
+   * Tests that the module leaves the logout alone when it has nothing to do.
+   *
+   * @covers ::getProviderLogoutResponse
+   */
+  public function testNoProviderLogout(): void {
+    // Both settings disabled.
+    $this->prepareLogout(FALSE, '', TRUE);
+    $this->assertNull($this->getLogoutService()->getProviderLogoutResponse('/node/1'));
+
+    // A local login of a user without a connected account.
+    $this->prepareLogout(TRUE, '/bye', FALSE);
+    $this->assertNull($this->getLogoutService()->getProviderLogoutResponse('/node/1'));
+  }
+
+  /**
+   * Tests that the destination is sent to the provider in "state".
+   *
+   * @covers ::getProviderLogoutResponse
+   */
+  public function testDestinationInState(): void {
+    $this->prepareLogout(TRUE, '/bye', TRUE);
+    $query = $this->getEndSessionQuery('/node/1?a=b');
+    $this->assertSame(Url::fromUri('internal:/bye')->setAbsolute()->toString(), $query['post_logout_redirect_uri']);
+    $this->assertSame('/node/1?a=b', $this->container->get('Drupal\openid_connect\Service\LogoutStateToken')->getDestination($query['state']));
+
+    // No destination, no state.
+    $this->assertArrayNotHasKey('state', $this->getEndSessionQuery(NULL));
+
+    // A destination off the site is not sent.
+    $this->assertArrayNotHasKey('state', $this->getEndSessionQuery('https://example.com'));
+
+    // A destination that is not valid UTF-8 is not sent, and does not break
+    // the logout.
+    $this->assertArrayNotHasKey('state', $this->getEndSessionQuery("/node/\xFF"));
+  }
+
+  /**
+   * Tests that the destination is dropped when the provider cannot return.
+   *
+   * @covers ::getProviderLogoutResponse
+   */
+  public function testDestinationWithoutPostLogoutRedirect(): void {
+    $this->prepareLogout(TRUE, '', TRUE);
+    $query = $this->getEndSessionQuery('/node/1');
+    $this->assertArrayNotHasKey('post_logout_redirect_uri', $query);
+    $this->assertArrayNotHasKey('state', $query);
+  }
+
+  /**
+   * Tests that a logout without the provider leaves "destination" to core.
+   *
+   * @covers ::getProviderLogoutResponse
+   */
+  public function testDestinationWithoutProvider(): void {
+    $this->prepareLogout(FALSE, '/bye', TRUE);
+    $response = $this->getLogoutService()->getProviderLogoutResponse('/node/1');
+    $this->assertSame(Url::fromUri('internal:/bye')->toString(), $response->getTargetUrl());
+  }
+
+  /**
+   * Tests the deprecated logout redirect method.
+   *
+   * @covers ::getLogoutRedirectResponse
+   */
+  public function testDeprecatedLogoutRedirectResponse(): void {
+    $deprecations = [];
+    set_error_handler(static function (int $level, string $message) use (&$deprecations): bool {
+      $deprecations[] = $message;
+      return TRUE;
+    }, E_USER_DEPRECATED);
+    try {
+      // Without a provider logout, it falls back to the front page.
+      $this->prepareLogout(FALSE, '', TRUE);
+      // @phpstan-ignore method.deprecated
+      $front = $this->getLogoutService()->getLogoutRedirectResponse();
+
+      $this->prepareLogout(TRUE, '/bye', TRUE);
+      // @phpstan-ignore method.deprecated
+      $provider = $this->getLogoutService()->getLogoutRedirectResponse();
+    }
+    finally {
+      restore_error_handler();
+    }
+
+    $this->assertSame(Url::fromRoute('<front>')->toString(), $front->getTargetUrl());
+    $this->assertInstanceOf(EndSessionRedirectResponse::class, $provider);
+    $this->assertStringStartsWith(self::END_SESSION . '?', $provider->getTargetUrl());
+    $this->assertSame(array_fill(0, 2, LogoutService::class . '::getLogoutRedirectResponse() is deprecated in openid_connect:3.0.0-alpha10 and is removed from openid_connect:4.0.0. Use ::getProviderLogoutResponse() instead. See https://www.drupal.org/node/3635640'), $deprecations);
+  }
+
+  /**
+   * Returns the logout response, with core's front page redirect as fallback.
+   */
+  protected function getLogoutResponse(): RedirectResponse {
+    return $this->getLogoutService()->getProviderLogoutResponse()
+      ?? new RedirectResponse(Url::fromRoute('<front>')->toString());
+  }
+
+  /**
+   * Sets up a logged in user and the logout settings.
+   */
+  protected function prepareLogout(bool $endSessionEnabled, string $redirectLogout, bool $isMapped): void {
+    $this->config('openid_connect.settings')
+      ->set('end_session_enabled', $endSessionEnabled)
+      ->set('redirect_logout', $redirectLogout)
+      ->save();
+    $account = $this->createUser();
+    $this->setCurrentUser($account);
+    $session = $this->container->get('openid_connect.session');
+    $session->retrieveIdToken(TRUE);
+    $session->retrieveClientName(TRUE);
+    if ($isMapped) {
+      $this->container->get('externalauth.authmap')
+        ->save($account, 'openid_connect.' . self::CLIENT_ID, 'remote-' . $account->id());
+      $session->saveIdToken('test-id-token');
+      $session->saveClientName(self::CLIENT_ID);
+    }
+  }
+
+  /**
+   * Returns the query of the end session redirect.
+   */
+  protected function getEndSessionQuery(?string $destination): array {
+    $target = $this->getLogoutService()->getProviderLogoutResponse($destination)->getTargetUrl();
+    $this->assertStringStartsWith(self::END_SESSION . '?', $target);
+    parse_str(parse_url($target, PHP_URL_QUERY), $query);
+    return $query;
+  }
+
+  /**
+   * Returns the logout service.
+   */
+  protected function getLogoutService(): LogoutService {
+    return $this->container->get(LogoutService::class);
   }
 
   /**

@@ -118,7 +118,7 @@ class LogoutRedirectAlterHookTest extends BrowserTestBase {
    *
    * A user with two connected accounts logs in with a password.
    * openid_connect_windows_aad loads the client from $context['client']
-   * without a NULL check. The hook must not run, and the logout redirect still
+   * without a NULL check. The hook must not run, and core's logout response
    * applies.
    *
    * @see https://www.drupal.org/project/openid_connect/issues/3518675
@@ -127,8 +127,7 @@ class LogoutRedirectAlterHookTest extends BrowserTestBase {
     $state = \Drupal::state();
     $state->set('openid_connect_test_hooks.redirect_logout_alter', TRUE);
     $this->createTestClient('second_provider', 'Second Provider');
-    // An existing page, so the status code shows the logout completed.
-    $this->setRedirectLogoutUrl('/user/login');
+    $this->setRedirectLogoutUrl('/path/to/redirect');
 
     $account = $this->createUser();
     /** @var \Drupal\externalauth\AuthmapInterface $authmap */
@@ -140,8 +139,9 @@ class LogoutRedirectAlterHookTest extends BrowserTestBase {
     $this->drupalGet('user');
     $this->getSession()->getPage()->clickLink('Log out');
 
+    // Core redirects to the front page, not to the logout redirect.
     $this->assertSession()->statusCodeEquals(200);
-    $this->assertSession()->addressEquals('/user/login');
+    $this->assertSession()->addressEquals('/');
     $this->assertFalse($this->drupalUserIsLoggedIn($account));
     $this->assertNull($state->get('openid_connect_test_hooks.redirect_logout_alter.data'));
   }

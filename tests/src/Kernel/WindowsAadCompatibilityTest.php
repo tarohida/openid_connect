@@ -8,7 +8,6 @@ use Drupal\Core\Form\FormState;
 use Drupal\Core\Http\ClientFactory;
 use Drupal\Core\Logger\RfcLoggerTrait;
 use Drupal\Core\Render\Element;
-use Drupal\Core\Url;
 use Drupal\KernelTests\KernelTestBase;
 use Drupal\openid_connect\IdTokenVerificationPolicy;
 use Drupal\openid_connect\OpenIDConnectClientEntityInterface;
@@ -366,9 +365,8 @@ class WindowsAadCompatibilityTest extends KernelTestBase {
    */
   public function testLogoutUnknownClient(array $mappedClients, bool $hasIdToken, ?string $sessionClient): void {
     $id_token = $hasIdToken ? $this->signIdToken($this->providerKey, ['login_hint' => 'aad-login-hint']) : NULL;
-    $response = $this->logout($mappedClients, $id_token, $sessionClient);
-
-    $this->assertSame(Url::fromUri('internal:/bye')->toString(), parse_url($response->getTargetUrl(), PHP_URL_PATH));
+    // Core's logout response applies.
+    $this->assertNull($this->logout($mappedClients, $id_token, $sessionClient));
   }
 
   /**
@@ -393,8 +391,8 @@ class WindowsAadCompatibilityTest extends KernelTestBase {
    * @param string|null $sessionClient
    *   The client ID recorded in the session, or NULL for none.
    *
-   * @return \Symfony\Component\HttpFoundation\RedirectResponse
-   *   The logout response.
+   * @return \Symfony\Component\HttpFoundation\RedirectResponse|null
+   *   The logout response, or NULL when core's logout response applies.
    */
   protected function logout(array $mappedClients, ?string $idToken, ?string $sessionClient) {
     $this->config('openid_connect.settings')
@@ -418,7 +416,7 @@ class WindowsAadCompatibilityTest extends KernelTestBase {
     }
 
     return $this->container->get('Drupal\openid_connect\Service\LogoutService')
-      ->getLogoutRedirectResponse();
+      ->getProviderLogoutResponse();
   }
 
   /**

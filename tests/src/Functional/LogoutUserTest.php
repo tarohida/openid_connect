@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Drupal\Tests\openid_connect\Functional;
 
 use Drupal\Core\Url;
+use Drupal\user\OneTimeAuthentication;
+use Drupal\user\UserInterface;
 
 /**
  * Test the login form openid_connect alterations.
@@ -71,7 +73,7 @@ class LogoutUserTest extends OpenIdConnectTestBase {
     $this->placeBlock('system_messages_block');
     $this->logoutUrlPlain = '/user/logout';
     $this->logoutUrl = Url::fromRoute('user.logout');
-    $this->logoutConfirmUrl = Url::fromRoute('openid_connect.logout.confirm');
+    $this->logoutConfirmUrl = Url::fromRoute('user.logout.confirm');
   }
 
   /**
@@ -233,6 +235,117 @@ class LogoutUserTest extends OpenIdConnectTestBase {
   }
 
   /**
+   * Test that logged out visitors of the logout pages go to the front page.
+   *
+   * @see https://www.drupal.org/project/openid_connect/issues/3291799
+   */
+  public function testStaleLogoutLinks(): void {
+    $this->toggleEndSessionSetting(TRUE);
+    $account = $this->createProviderUser();
+    $this->drupalLogin($account);
+    $this->drupalGet('user');
+    $href = $this->getSession()->getPage()->findLink('Log out')->getAttribute('href');
+    $this->drupalGet($this->getAbsoluteUrl($href));
+    $this->assertFalse($this->drupalUserIsLoggedIn($account));
+
+    // A second tab or the back button.
+    foreach ([$this->getAbsoluteUrl($href), $this->logoutUrlPlain, $this->logoutConfirmUrl] as $url) {
+      $this->drupalGet($url);
+      $this->assertSession()->addressEquals(Url::fromRoute('<front>'));
+      $this->assertSession()->statusCodeEquals(200);
+    }
+  }
+
+  /**
+   * Test that the provider logout wins over "destination".
+   *
+   * A provider can share the origin of the site.
+   *
+   * @see https://www.drupal.org/project/openid_connect/issues/3291799
+   */
+  public function testProviderLogoutWinsOverDestination(): void {
+    $this->toggleEndSessionSetting(TRUE);
+    $account = $this->createProviderUser();
+    $client = $this->getTestClient(self::CLIENT_ID);
+    $plugin = $client->getPlugin();
+
+    foreach (['http://localhost/endsession', $this->baseUrl . '/idp/end-session'] as $endpoint) {
+      $configuration = $plugin->getConfiguration();
+      $configuration['end_session_endpoint'] = $endpoint;
+      $plugin->setConfiguration($configuration);
+      $client->save();
+
+      $this->drupalLogin($account);
+      $this->drupalGet('user');
+      $href = $this->getSession()->getPage()->findLink('Log out')->getAttribute('href');
+      $this->getSession()->getDriver()->getClient()->followRedirects(FALSE);
+      // Redirect responses also hold a meta refresh tag.
+      $this->maximumMetaRefreshCount = 0;
+      $this->drupalGet($this->getAbsoluteUrl($href . '&destination=/user/password'));
+      $this->assertSession()->statusCodeEquals(302);
+      $this->assertStringStartsWith($endpoint . '?', $this->getSession()->getResponseHeader('Location'));
+      $this->assertFalse($this->drupalUserIsLoggedIn($account));
+      $this->getSession()->getDriver()->getClient()->followRedirects(TRUE);
+      $this->maximumMetaRefreshCount = NULL;
+      $this->drupalResetSession();
+    }
+  }
+
+  /**
+   * Test that a one-time login link does not end the provider session.
+   *
+   * Core logs out the current user before it handles the link.
+   *
+   * @see https://www.drupal.org/project/openid_connect/issues/3291799
+   */
+  public function testOneTimeLoginDoesNotRedirectToProvider(): void {
+    $this->toggleEndSessionSetting(TRUE);
+    $account = $this->createProviderUser();
+    $this->drupalLogin($account);
+
+    // The link hash includes the last login time.
+    $storage = \Drupal::entityTypeManager()->getStorage('user');
+    $storage->resetCache([$account->id()]);
+    $account = $storage->load($account->id());
+    $url = class_exists(OneTimeAuthentication::class)
+      ? \Drupal::service(OneTimeAuthentication::class)->generateOneTimeLoginUrl($account)
+      // Drupal 11.3 and older.
+      // @phpstan-ignore function.deprecated
+      : user_pass_reset_url($account);
+    $this->drupalGet($url);
+    $this->assertStringStartsWith($this->baseUrl . '/user/reset/' . $account->id(), $this->getUrl());
+    $this->assertSession()->buttonExists('Log in');
+  }
+
+  /**
+   * Test that the maintenance mode logout does not end the provider session.
+   *
+   * @see https://www.drupal.org/project/openid_connect/issues/3291799
+   */
+  public function testMaintenanceModeDoesNotRedirectToProvider(): void {
+    $this->toggleEndSessionSetting(TRUE);
+    $account = $this->createProviderUser();
+    $this->drupalLogin($account);
+
+    \Drupal::state()->set('system.maintenance_mode', TRUE);
+    $this->drupalGet('user');
+    $this->assertStringStartsWith($this->baseUrl . '/user', $this->getUrl());
+    $this->assertSession()->statusCodeEquals(503);
+    $this->assertFalse($this->drupalUserIsLoggedIn($account));
+  }
+
+  /**
+   * Creates a user who logs in as if through the provider.
+   */
+  protected function createProviderUser(): UserInterface {
+    $account = $this->createUser();
+    \Drupal::service('externalauth.authmap')
+      ->save($account, sprintf('openid_connect.%s', self::CLIENT_ID), $this->randomMachineName());
+    \Drupal::state()->set('openid_connect_test_hooks.seed_id_token', 'test-id-token');
+    return $account;
+  }
+
+  /**
    * Assert the browser was redirected to the provider end session endpoint.
    *
    * @param string $endpoint
@@ -314,13 +427,13 @@ class LogoutUserTest extends OpenIdConnectTestBase {
     $authmap->save($account, 'openid_connect.client_b', $this->randomMachineName());
 
     // Without a recorded client, the client used for the login is unknown.
-    // The logout redirect from configuration still applies.
+    // Core's logout response applies, not the logout redirect.
     $state->delete('openid_connect_test_hooks.seed_client_name');
     $this->setRedirectLogoutUrl('/path/to/redirect');
     $this->drupalLogin($account);
     $this->drupalGet('user');
     $this->getSession()->getPage()->clickLink('Log out');
-    $this->assertSession()->addressEquals('/path/to/redirect');
+    $this->assertSession()->addressEquals('/');
     $this->assertFalse($this->drupalUserIsLoggedIn($account));
   }
 

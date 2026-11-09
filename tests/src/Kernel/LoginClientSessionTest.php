@@ -108,7 +108,7 @@ class LoginClientSessionTest extends KernelTestBase {
     // The tokens carry no ID token, so seed one as a provider login would.
     $this->container->get('openid_connect.session')->saveIdToken('test-id-token');
     $response = $this->container->get('Drupal\openid_connect\Service\LogoutService')
-      ->getLogoutRedirectResponse();
+      ->getProviderLogoutResponse();
     $this->assertStringStartsWith($endpoint . '?', $response->getTargetUrl());
   }
 

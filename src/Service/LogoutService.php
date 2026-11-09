@@ -14,6 +14,7 @@ use Drupal\Core\Session\AccountProxyInterface;
 use Drupal\Core\StringTranslation\StringTranslationTrait;
 use Drupal\Core\Url;
 use Drupal\externalauth\AuthmapInterface;
+use Drupal\openid_connect\Http\EndSessionRedirectResponse;
 use Drupal\openid_connect\OpenIDConnectClientEntityInterface;
 use Drupal\openid_connect\OpenIDConnectSessionInterface;
 use Symfony\Component\HttpFoundation\RedirectResponse;
@@ -37,6 +38,7 @@ class LogoutService {
     protected readonly EntityTypeManagerInterface $entityTypeManager,
     protected readonly OpenIDConnectSessionInterface $session,
     protected readonly LoggerChannelFactoryInterface $loggerChannelFactory,
+    protected readonly LogoutStateToken $stateToken,
   ) {
   }
 
@@ -45,15 +47,39 @@ class LogoutService {
    *
    * @return \Symfony\Component\HttpFoundation\RedirectResponse
    *   The redirect to the provider and/or the internal redirect.
+   *
+   * @deprecated in openid_connect:3.0.0-alpha10 and is removed from
+   *   openid_connect:4.0.0. Use
+   *   \Drupal\openid_connect\Service\LogoutService::getProviderLogoutResponse()
+   *   instead. It returns NULL when core's logout response applies.
+   *
+   * @see https://www.drupal.org/node/3635640
    */
   public function getLogoutRedirectResponse(): RedirectResponse {
-    $response = $this->getDefaultResponse();
-    // If both end session and logout redirect are disabled, return the default.
+    @trigger_error(__METHOD__ . '() is deprecated in openid_connect:3.0.0-alpha10 and is removed from openid_connect:4.0.0. Use ::getProviderLogoutResponse() instead. See https://www.drupal.org/node/3635640', E_USER_DEPRECATED);
+    return $this->getProviderLogoutResponse() ?? $this->getDefaultResponse();
+  }
+
+  /**
+   * Get the logout redirect for a user connected to a provider.
+   *
+   * Call this before the session is destroyed: it needs the current user and
+   * the ID token of the session.
+   *
+   * @param string|null $destination
+   *   The "destination" query parameter of the logout request, if any. When
+   *   the provider is asked to redirect back, the destination is sent along
+   *   in the "state" parameter.
+   *
+   * @return \Symfony\Component\HttpFoundation\RedirectResponse|null
+   *   The redirect, or NULL if the module does not change the logout.
+   */
+  public function getProviderLogoutResponse(?string $destination = NULL): ?RedirectResponse {
     if (
       !$this->isEndSessionEnabled() &&
       !$this->isLogoutRedirectEnabled()
     ) {
-      return $response;
+      return NULL;
     }
 
     // A provider login records its client and ID token in the session.
@@ -65,13 +91,24 @@ class LogoutService {
       empty($this->session->retrieveIdToken()) &&
       !$this->hasMappedUsers()
     ) {
-      return $response;
+      return NULL;
     }
 
     // Get the openid connect client used for the login. This is NULL when it
-    // is unknown. The logout redirect still applies, but there is no provider
-    // session to end, and the alter hook does not run.
+    // is unknown: the client was deleted, or the session did not record it and
+    // the user is not mapped to exactly one client. Leave the logout to core.
+    // The alter hook does not run, because its implementations load the
+    // client from the context.
     $provider = $this->getLoginProvider();
+    if ($provider === NULL) {
+      if ($this->isEndSessionEnabled() && !empty($this->session->retrieveIdToken())) {
+        $this->loggerChannelFactory->get('openid_connect')->warning(
+          'The client used for the login is unknown. Drupal session was expired, but the session at the identity provider remains.'
+        );
+      }
+      return NULL;
+    }
+
     $logoutRedirectUrl = $this->getLogoutRedirectUrl();
     // No ID token means the user logged in with a local password. There is
     // no provider session to end, and providers may reject the request
@@ -79,7 +116,7 @@ class LogoutService {
     $idToken = $this->session->retrieveIdToken();
 
     // Default the response to the home page.
-    $response = new TrustedRedirectResponse($response->getTargetUrl());
+    $response = new TrustedRedirectResponse($this->getDefaultResponse()->getTargetUrl());
 
     // If the logout redirect is enabled, set the default redirect.
     if ($this->isLogoutRedirectEnabled()) {
@@ -90,22 +127,22 @@ class LogoutService {
 
     // End the provider session only after a provider login.
     if ($this->isEndSessionEnabled() && !empty($idToken)) {
-      if ($provider === NULL) {
-        // The client used for the login was deleted or was not recorded.
-        $this->loggerChannelFactory->get('openid_connect')->warning(
-          'The client used for the login is unknown. Drupal session was expired, but the session at the identity provider remains.'
-        );
-      }
-      elseif ($this->providerHasEndSessionEndpoint($provider)) {
+      if ($this->providerHasEndSessionEndpoint($provider)) {
         // This will override the redirect only, which is expected.
         $urlOptions = [
           'query' => ['id_token_hint' => $idToken],
         ];
         if ($logoutRedirectUrl) {
           $urlOptions['query']['post_logout_redirect_uri'] = $logoutRedirectUrl->setAbsolute()->toString(TRUE)->getGeneratedUrl();
+          // The provider returns "state" to post_logout_redirect_uri.
+          // @see \Drupal\openid_connect\EventSubscriber\LogoutSubscriber::onRequest()
+          $state = $destination !== NULL ? $this->stateToken->create($destination) : NULL;
+          if ($state !== NULL) {
+            $urlOptions['query']['state'] = $state;
+          }
         }
         $redirectUrl = Url::fromUri($this->getProviderEndSessionEndpoint($provider), $urlOptions)->toString(TRUE);
-        $response = new TrustedRedirectResponse($redirectUrl->getGeneratedUrl());
+        $response = new EndSessionRedirectResponse($redirectUrl->getGeneratedUrl());
         $response->addCacheableDependency($redirectUrl);
       }
       else {
@@ -119,12 +156,6 @@ class LogoutService {
     // The redirect depends on the session, and the end session URL carries
     // the ID token. Never cache it, even if the logout route allows caching.
     $response->getCacheableMetadata()->setCacheMaxAge(0);
-
-    // Hook implementations load the client from the context. Without a known
-    // client, there is nothing to pass.
-    if ($provider === NULL) {
-      return $response;
-    }
 
     $rsp = ['response' => &$response];
     $context = ['client' => $provider->id()];
