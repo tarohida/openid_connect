@@ -20,6 +20,7 @@ use Drupal\Core\Session\AccountInterface;
 use Drupal\Core\Session\AccountProxyInterface;
 use Drupal\Core\StringTranslation\StringTranslationTrait;
 use Drupal\externalauth\AuthmapInterface;
+use Drupal\externalauth\Exception\ExternalAuthRegisterException;
 use Drupal\externalauth\ExternalAuthInterface;
 use Drupal\file\FileInterface;
 use Drupal\file\FileRepositoryInterface;
@@ -612,7 +613,9 @@ class OpenIDConnect {
         $connect_existing_users = $this->configFactory->get('openid_connect.settings')->get('connect_existing_users');
         if ($connect_existing_users) {
           // Connect existing user account with this sub.
-          $this->externalAuth->linkExistingAccount($context['sub'], 'openid_connect.' . $client->id(), $account);
+          if (!$this->linkAccount($account, $context['sub'], $client)) {
+            return FALSE;
+          }
         }
         else {
           $this->messenger->addError($this->t('The email address is already taken: @email', ['@email' => $email]));
@@ -629,38 +632,34 @@ class OpenIDConnect {
       }
 
       if (empty($account)) {
-        switch ($register) {
-          case UserInterface::REGISTER_ADMINISTRATORS_ONLY:
-            // Deny user registration.
-            $this->messenger->addError($this->t('Only administrators can register new accounts.'));
-            return FALSE;
-
-          case UserInterface::REGISTER_VISITORS:
-            // Create a new account if register settings is set to visitors or
-            // override is active.
-            try {
-              $account = $this->createUser($context['sub'], $context['userinfo'], $client->id());
-            }
-            catch (\RuntimeException $e) {
-              $this->messenger->addError($this->t('Account registration failed. The email address may already be in use or is invalid.'));
-              return FALSE;
-            }
-            $context['is_new'] = TRUE;
-            break;
-
-          case UserInterface::REGISTER_VISITORS_ADMINISTRATIVE_APPROVAL:
-            // Create a new account and inform the user of the pending approval.
-            try {
-              $account = $this->createUser($context['sub'], $context['userinfo'], $client->id(), 0);
-            }
-            catch (\RuntimeException $e) {
-              $this->messenger->addError($this->t('Account registration failed. The email address may already be in use or is invalid.'));
-              return FALSE;
-            }
-            $this->messenger->addMessage($this->t('Thank you for applying for an account. Your account is currently pending approval by the site administrator.'));
-            $context['is_new'] = TRUE;
-            break;
+        if ($register === UserInterface::REGISTER_ADMINISTRATORS_ONLY) {
+          // Deny user registration.
+          $this->messenger->addError($this->t('Only administrators can register new accounts.'));
+          return FALSE;
         }
+
+        // Create a new account. It stays blocked until an administrator
+        // approves it, if the register settings require approval.
+        $needs_approval = $register === UserInterface::REGISTER_VISITORS_ADMINISTRATIVE_APPROVAL;
+        try {
+          $account = $this->createUser($context['sub'], $context['userinfo'], $client->id(), $needs_approval ? 0 : 1);
+        }
+        catch (\RuntimeException $e) {
+          $this->messenger->addError($this->t('Account registration failed. The email address may already be in use or is invalid.'));
+          return FALSE;
+        }
+        catch (ExternalAuthRegisterException $e) {
+          $this->logger->error('Could not register an account for @email with @client: @message', [
+            '@email' => $email,
+            '@client' => $client->id(),
+            '@message' => $e->getMessage(),
+          ]);
+          return FALSE;
+        }
+        if ($needs_approval) {
+          $this->messenger->addMessage($this->t('Thank you for applying for an account. Your account is currently pending approval by the site administrator.'));
+        }
+        $context['is_new'] = TRUE;
       }
 
       // Store the newly created account.
@@ -748,7 +747,9 @@ class OpenIDConnect {
       /** @var \Drupal\user\UserInterface $account */
       $account = $this->userStorage->load($this->currentUser->id());
       if ($account) {
-        $this->externalAuth->linkExistingAccount($context['sub'], 'openid_connect.' . $client->id(), $account);
+        if (!$this->linkAccount($account, $context['sub'], $client)) {
+          return FALSE;
+        }
       }
     }
 
@@ -765,6 +766,35 @@ class OpenIDConnect {
     }
 
     return FALSE;
+  }
+
+  /**
+   * Links an existing account to the subject identifier of a client.
+   *
+   * @param \Drupal\user\UserInterface $account
+   *   The account to link.
+   * @param string $sub
+   *   The subject identifier.
+   * @param \Drupal\openid_connect\OpenIDConnectClientEntityInterface $client
+   *   The client.
+   *
+   * @return bool
+   *   TRUE on success. FALSE if externalauth rejects the authmap entry. The
+   *   error is logged.
+   */
+  protected function linkAccount(UserInterface $account, string $sub, OpenIDConnectClientEntityInterface $client): bool {
+    try {
+      $this->externalAuth->linkExistingAccount($sub, 'openid_connect.' . $client->id(), $account);
+    }
+    catch (ExternalAuthRegisterException $e) {
+      $this->logger->error('Could not connect user @uid to @client: @message', [
+        '@uid' => $account->id(),
+        '@client' => $client->id(),
+        '@message' => $e->getMessage(),
+      ]);
+      return FALSE;
+    }
+    return TRUE;
   }
 
   /**
@@ -808,6 +838,9 @@ class OpenIDConnect {
    *
    * @throws \RuntimeException
    *   When user validation fails (e.g., duplicate email address).
+   * @throws \Drupal\externalauth\Exception\ExternalAuthRegisterException
+   *   When externalauth rejects the authmap entry, for example an authname
+   *   over 128 characters.
    */
   public function createUser(string $sub, array $userinfo, string $client_name, int $status = 1): UserInterface {
     $account_data = [

@@ -24,6 +24,7 @@ use Drupal\Core\Logger\LoggerChannelInterface;
 use Drupal\Core\Messenger\MessengerInterface;
 use Drupal\Core\Session\AccountProxyInterface;
 use Drupal\externalauth\AuthmapInterface;
+use Drupal\externalauth\Exception\ExternalAuthRegisterException;
 use Drupal\externalauth\ExternalAuthInterface;
 use Drupal\file\Entity\File;
 use Drupal\file\FileRepositoryInterface;
@@ -1043,6 +1044,160 @@ class OpenIDConnectTest extends UnitTestCase {
       $this->assertSame('User already logged in', $e->getMessage());
     }
     $this->assertFalse($this->openIdConnect->wasAuthorizationAccountBlocked());
+  }
+
+  /**
+   * Tests that a rejected authmap write fails the authorization cleanly.
+   *
+   * Externalauth throws ExternalAuthRegisterException, for example for an
+   * authname over 128 characters or a username that is already taken. It
+   * extends \Exception, not \RuntimeException.
+   *
+   * @param string $scenario
+   *   One of "register", "register_approval", "link_by_email" or "connect".
+   * @param string $logMessage
+   *   The start of the expected log message.
+   *
+   * @see https://www.drupal.org/project/openid_connect/issues/3627093
+   *
+   * @covers ::completeAuthorization
+   * @covers ::connectCurrentUser
+   * @dataProvider dataProviderForExternalAuthRegisterException
+   */
+  public function testExternalAuthRegisterException(string $scenario, string $logMessage): void {
+    $clientId = 'test_client';
+    $email = 'long-sub@example.com';
+    $userInfo = [
+      'sub' => str_repeat('a', 129),
+      'email' => $email,
+    ];
+    $connect = $scenario === 'connect';
+    $exception = new ExternalAuthRegisterException('The external authentication name exceeds the maximum length of 128 characters.');
+
+    $this->currentUser->method('isAuthenticated')
+      ->willReturn($connect);
+    $this->currentUser->method('id')
+      ->willReturn(5);
+
+    $client = $this->createMock(OpenIDConnectClientInterface::class);
+    $client->method('usesUserInfo')
+      ->willReturn(TRUE);
+    $client->method('retrieveUserInfo')
+      ->willReturn($userInfo);
+
+    $clientEntity = $this->createMock(OpenIDConnectClientEntityInterface::class);
+    $clientEntity->method('getPlugin')
+      ->willReturn($client);
+    $clientEntity->method('id')
+      ->willReturn($clientId);
+
+    $this->externalAuth->method('load')
+      ->willReturn(FALSE);
+    $this->emailValidator->method('isValid')
+      ->willReturn(TRUE);
+
+    // The account linked to the sub. It must never be saved.
+    $existing = $this->createMock(UserInterface::class);
+    $existing->method('id')
+      ->willReturn(5);
+    $existing->expects($this->never())
+      ->method('save');
+
+    $this->userStorage->method('load')
+      ->willReturn($existing);
+    // Return the existing account only for the email lookup.
+    $this->userStorage->method('loadByProperties')
+      ->willReturnCallback(fn (array $values): array => $scenario === 'link_by_email' && isset($values['mail']) ? [$existing] : []);
+    $this->userStorage->method('create')
+      ->willReturn($this->createMock(UserInterface::class));
+
+    if (in_array($scenario, ['register', 'register_approval'], TRUE)) {
+      $this->externalAuth->expects($this->once())
+        ->method('register')
+        ->with($userInfo['sub'], 'openid_connect.' . $clientId)
+        ->willThrowException($exception);
+      $this->externalAuth->expects($this->never())
+        ->method('linkExistingAccount');
+    }
+    else {
+      $this->externalAuth->expects($this->once())
+        ->method('linkExistingAccount')
+        ->with($userInfo['sub'], 'openid_connect.' . $clientId, $existing)
+        ->willThrowException($exception);
+      $this->externalAuth->expects($this->never())
+        ->method('register');
+    }
+    $this->externalAuth->expects($this->never())
+      ->method('userLoginFinalize');
+    $this->session->expects($this->never())
+      ->method('saveAccessToken');
+    // No "pending approval" message for an account that was not created.
+    $this->messenger->expects($this->never())
+      ->method('addMessage');
+
+    $this->oidcLogger->expects($this->once())
+      ->method('error')
+      ->with(
+        $this->stringStartsWith($logMessage),
+        $this->callback(fn (array $variables): bool => $variables['@message'] === $exception->getMessage()),
+      );
+
+    // Record the hooks: only those that run before the authmap write may run.
+    $hooks = [];
+    $this->moduleHandler->method('invokeAll')
+      ->willReturnCallback(function (string $hook) use (&$hooks): array {
+        $hooks[] = $hook;
+        return [];
+      });
+    $this->moduleHandler->method('alter')
+      ->willReturnCallback(function (string $hook) use (&$hooks): void {
+        $hooks[] = $hook;
+      });
+
+    $settings = $this->createMock(ImmutableConfig::class);
+    $settings->method('get')
+      ->willReturnMap([
+        ['always_save_userinfo', TRUE],
+        ['connect_existing_users', TRUE],
+        ['override_registration_settings', FALSE],
+      ]);
+    $register = $scenario === 'register_approval'
+      ? UserInterface::REGISTER_VISITORS_ADMINISTRATIVE_APPROVAL
+      : UserInterface::REGISTER_VISITORS;
+    $userSettings = $this->createMock(ImmutableConfig::class);
+    $userSettings->method('get')
+      ->willReturnMap([
+        ['register', $register],
+      ]);
+    $this->configFactory->method('get')
+      ->willReturnMap([
+        ['openid_connect.settings', $settings],
+        ['user.settings', $userSettings],
+      ]);
+
+    $tokens = ['access_token' => 'opaque-access-token'];
+    $result = $connect
+      ? $this->openIdConnect->connectCurrentUser($clientEntity, $tokens)
+      : $this->openIdConnect->completeAuthorization($clientEntity, $tokens);
+
+    $this->assertFalse($result);
+    $this->assertSame(['openid_connect_userinfo', 'openid_connect_pre_authorize'], $hooks);
+    $this->assertFalse($this->openIdConnect->wasAuthorizationAccountBlocked());
+  }
+
+  /**
+   * Data provider for testExternalAuthRegisterException().
+   *
+   * @return array
+   *   Test cases: scenario, start of the expected log message.
+   */
+  public static function dataProviderForExternalAuthRegisterException(): array {
+    return [
+      'register' => ['register', 'Could not register an account'],
+      'register with administrator approval' => ['register_approval', 'Could not register an account'],
+      'link by email' => ['link_by_email', 'Could not connect user'],
+      'connect current user' => ['connect', 'Could not connect user'],
+    ];
   }
 
   /**
