@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Drupal\openid_connect\Plugin;
 
 use Drupal\Component\Datetime\TimeInterface;
@@ -49,74 +51,16 @@ abstract class OpenIDConnectClientBase extends PluginBase implements OpenIDConne
   use PluginWithFormsTrait;
 
   /**
-   * The request stack used to access request globals.
-   *
-   * @var \Symfony\Component\HttpFoundation\RequestStack
-   */
-  protected $requestStack;
-
-  /**
-   * The HTTP client to fetch the feed data with.
-   *
-   * @var \GuzzleHttp\ClientInterface
-   */
-  protected $httpClient;
-
-  /**
-   * The logger factory used for logging.
-   *
-   * @var \Drupal\Core\Logger\LoggerChannelFactoryInterface
-   */
-  protected $loggerFactory;
-
-  /**
-   * The datetime.time service.
-   *
-   * @var \Drupal\Component\Datetime\TimeInterface
-   */
-  protected $dateTime;
-
-  /**
-   * Page cache kill switch.
-   *
-   * @var \Drupal\Core\PageCache\ResponsePolicy\KillSwitch
-   */
-  protected $pageCacheKillSwitch;
-
-  /**
-   * The language manager.
-   *
-   * @var \Drupal\Core\Language\LanguageManagerInterface
-   */
-  protected $languageManager;
-
-  /**
-   * The OpenID state token service.
-   *
-   * @var \Drupal\openid_connect\OpenIDConnectStateTokenInterface
-   */
-  protected $stateToken;
-
-  /**
-   * The OpenID well-known discovery service.
-   *
-   * @var \Drupal\openid_connect\OpenIDConnectAutoDiscover
-   */
-  protected $autoDiscover;
-
-  /**
    * The parent entity identifier.
    *
    * @var string
    */
-  protected $parentEntityId;
+  protected string $parentEntityId = '';
 
   /**
    * The provider slug.
-   *
-   * @var string
    */
-  protected $providerSlug;
+  protected string $providerSlug = '';
 
   /**
    * The constructor.
@@ -127,35 +71,38 @@ abstract class OpenIDConnectClientBase extends PluginBase implements OpenIDConne
    *   The plugin identifier.
    * @param mixed $plugin_definition
    *   The plugin definition.
-   * @param \Symfony\Component\HttpFoundation\RequestStack $request_stack
-   *   The request stack.
-   * @param \GuzzleHttp\ClientInterface $http_client
-   *   The http client.
-   * @param \Drupal\Core\Logger\LoggerChannelFactoryInterface $logger_factory
-   *   The logger factory.
-   * @param \Drupal\Component\Datetime\TimeInterface $datetime_time
+   * @param \Symfony\Component\HttpFoundation\RequestStack $requestStack
+   *   The request stack used to access request globals.
+   * @param \GuzzleHttp\ClientInterface $httpClient
+   *   The HTTP client to fetch the feed data with.
+   * @param \Drupal\Core\Logger\LoggerChannelFactoryInterface $loggerFactory
+   *   The logger factory used for logging.
+   * @param \Drupal\Component\Datetime\TimeInterface $dateTime
    *   The datetime.time service.
-   * @param \Drupal\Core\PageCache\ResponsePolicy\KillSwitch $page_cache_kill_switch
+   * @param \Drupal\Core\PageCache\ResponsePolicy\KillSwitch $pageCacheKillSwitch
    *   Policy evaluating to static::DENY when the kill switch was triggered.
-   * @param \Drupal\Core\Language\LanguageManagerInterface $language_manager
+   * @param \Drupal\Core\Language\LanguageManagerInterface $languageManager
    *   The language manager.
-   * @param \Drupal\openid_connect\OpenIDConnectStateTokenInterface $state_token
+   * @param \Drupal\openid_connect\OpenIDConnectStateTokenInterface $stateToken
    *   The OpenID state token service.
-   * @param \Drupal\openid_connect\OpenIDConnectAutoDiscover $auto_discover
+   * @param \Drupal\openid_connect\OpenIDConnectAutoDiscover $autoDiscover
    *   The OpenID well-known discovery service.
    */
-  public function __construct(array $configuration, string $plugin_id, $plugin_definition, RequestStack $request_stack, ClientInterface $http_client, LoggerChannelFactoryInterface $logger_factory, TimeInterface $datetime_time, KillSwitch $page_cache_kill_switch, LanguageManagerInterface $language_manager, OpenIDConnectStateTokenInterface $state_token, OpenIDConnectAutoDiscover $auto_discover) {
+  public function __construct(
+    array $configuration,
+    string $plugin_id,
+    $plugin_definition,
+    protected RequestStack $requestStack,
+    protected ClientInterface $httpClient,
+    protected LoggerChannelFactoryInterface $loggerFactory,
+    protected TimeInterface $dateTime,
+    protected KillSwitch $pageCacheKillSwitch,
+    protected LanguageManagerInterface $languageManager,
+    protected OpenIDConnectStateTokenInterface $stateToken,
+    protected OpenIDConnectAutoDiscover $autoDiscover,
+  ) {
     parent::__construct($configuration, $plugin_id, $plugin_definition);
 
-    $this->requestStack = $request_stack;
-    $this->httpClient = $http_client;
-    $this->loggerFactory = $logger_factory;
-    $this->dateTime = $datetime_time;
-    $this->pageCacheKillSwitch = $page_cache_kill_switch;
-    $this->languageManager = $language_manager;
-    $this->stateToken = $state_token;
-    $this->autoDiscover = $auto_discover;
-    $this->setParentEntityId('');
     $this->setProviderSlug($configuration['provider_slug'] ?? '');
     $this->setConfiguration($configuration);
   }
@@ -183,7 +130,7 @@ abstract class OpenIDConnectClientBase extends PluginBase implements OpenIDConne
    * {@inheritdoc}
    */
   public function getLabel() : string {
-    return $this->pluginDefinition['label'];
+    return (string) $this->pluginDefinition['label'];
   }
 
   /**
@@ -196,7 +143,7 @@ abstract class OpenIDConnectClientBase extends PluginBase implements OpenIDConne
   /**
    * {@inheritdoc}
    */
-  public function setConfiguration(array $configuration) {
+  public function setConfiguration(array $configuration): void {
     $current_configuration = $this->configuration ?: $this->defaultConfiguration();
 
     $this->configuration = array_merge($current_configuration, $configuration);
@@ -208,7 +155,7 @@ abstract class OpenIDConnectClientBase extends PluginBase implements OpenIDConne
    * @param array $keys
    *   Array of keys to unset.
    */
-  protected function unsetConfigurationKeys(array $keys) {
+  protected function unsetConfigurationKeys(array $keys): void {
     foreach ($keys as $key) {
       if (isset($this->configuration[$key])) {
         unset($this->configuration[$key]);
@@ -290,7 +237,7 @@ abstract class OpenIDConnectClientBase extends PluginBase implements OpenIDConne
     $algorithms = (array) ($this->configuration['id_token_signing_algorithms'] ?? []);
     // The form hides HS* and "none", but configuration can be imported or set
     // directly.
-    $algorithms = array_values(array_intersect(array_filter($algorithms, 'is_string'), self::ID_TOKEN_SIGNING_ALGORITHMS));
+    $algorithms = array_values(array_intersect(array_filter($algorithms, is_string(...)), self::ID_TOKEN_SIGNING_ALGORITHMS));
     // Fall back to RS256 rather than an empty list, which would reject every
     // token at the allow-list stage.
     return $algorithms ?: ['RS256'];
@@ -316,7 +263,7 @@ abstract class OpenIDConnectClientBase extends PluginBase implements OpenIDConne
   /**
    * {@inheritdoc}
    */
-  public function setParentEntityId(string $entity_id) {
+  public function setParentEntityId(string $entity_id): void {
     $this->parentEntityId = $entity_id;
   }
 
@@ -469,7 +416,7 @@ abstract class OpenIDConnectClientBase extends PluginBase implements OpenIDConne
   /**
    * {@inheritdoc}
    */
-  public function validateConfigurationForm(array &$form, FormStateInterface $form_state) {
+  public function validateConfigurationForm(array &$form, FormStateInterface $form_state): void {
     $configuration = $form_state->getValues();
 
     // Validate that 'none' prompt is not selected with other values.
@@ -509,7 +456,7 @@ abstract class OpenIDConnectClientBase extends PluginBase implements OpenIDConne
   /**
    * {@inheritdoc}
    */
-  public function submitConfigurationForm(array &$form, FormStateInterface $form_state) {
+  public function submitConfigurationForm(array &$form, FormStateInterface $form_state): void {
     $prompt = $form_state->getValue('prompt');
     if (is_array($prompt)) {
       $this->setConfiguration(['prompt' => array_values(array_filter($prompt))]);

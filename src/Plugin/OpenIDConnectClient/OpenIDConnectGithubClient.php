@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Drupal\openid_connect\Plugin\OpenIDConnectClient;
 
 use Drupal\Component\Serialization\Json;
@@ -24,9 +26,9 @@ class OpenIDConnectGithubClient extends OpenIDConnectClientBase {
    *
    * See https://developer.github.com/v3/users .
    *
-   * @var array
+   * @var string[]
    */
-  protected $userInfoMapping = [
+  protected array $userInfoMapping = [
     'name' => 'name',
     'sub' => 'id',
     'email' => 'email',
@@ -107,7 +109,7 @@ class OpenIDConnectGithubClient extends OpenIDConnectClientBase {
       }
 
       // Convert the updated_at date to a timestamp.
-      if (!empty($response_data['updated_at'])) {
+      if (!empty($response_data['updated_at']) && is_string($response_data['updated_at'])) {
         $claims['updated_at'] = strtotime($response_data['updated_at']);
       }
 

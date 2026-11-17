@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Drupal\Tests\openid_connect\Functional;
 
 use Drupal\Core\Url;
+use Drupal\openid_connect\OpenIDConnectClientEntityInterface;
 use Drupal\user\OneTimeAuthentication;
 use Drupal\user\UserInterface;
 
@@ -61,7 +62,7 @@ class LogoutUserTest extends OpenIdConnectTestBase {
    *
    * @var \Drupal\openid_connect\OpenIDConnectClientEntityInterface
    */
-  protected $openIdConnectClient;
+  protected OpenIDConnectClientEntityInterface $openIdConnectClient;
 
   /**
    * {@inheritdoc}

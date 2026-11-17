@@ -1,11 +1,11 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Drupal\openid_connect;
 
 /**
  * Creates and validates state tokens.
- *
- * @package Drupal\openid_connect
  */
 interface OpenIDConnectStateTokenInterface {
 

@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Drupal\openid_connect\Plugin\OpenIDConnectClient;
 
 use Drupal\Component\Serialization\Json;
@@ -122,7 +124,7 @@ class OpenIDConnectLinkedinClient extends OpenIDConnectClientBase {
 
       if (isset($object['elements'])) {
         foreach ($object['elements'] as $element) {
-          if (isset($element['handle~']['emailAddress'])) {
+          if (isset($element['handle~']['emailAddress']) && is_string($element['handle~']['emailAddress'])) {
             // The email address was found.
             return $element['handle~']['emailAddress'];
           }

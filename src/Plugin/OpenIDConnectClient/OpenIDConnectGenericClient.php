@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Drupal\openid_connect\Plugin\OpenIDConnectClient;
 
 use Drupal\Core\Form\FormStateInterface;
@@ -117,7 +119,7 @@ class OpenIDConnectGenericClient extends OpenIDConnectClientBase {
   /**
    * {@inheritdoc}
    */
-  public function validateConfigurationForm(array &$form, FormStateInterface $form_state) {
+  public function validateConfigurationForm(array &$form, FormStateInterface $form_state): void {
     $configuration = $form_state->getValues();
     if (!empty($configuration['use_well_known'])) {
       $endpoints = $this->autoDiscoverEndpoints($configuration['issuer_url']);
@@ -150,7 +152,7 @@ class OpenIDConnectGenericClient extends OpenIDConnectClientBase {
   /**
    * {@inheritdoc}
    */
-  public function submitConfigurationForm(array &$form, FormStateInterface $form_state) {
+  public function submitConfigurationForm(array &$form, FormStateInterface $form_state): void {
     $configuration = $form_state->getValues();
     if (!empty($configuration['use_well_known'])) {
       $endpoints = $this->autoDiscoverEndpoints($configuration['issuer_url']);
@@ -202,16 +204,14 @@ class OpenIDConnectGenericClient extends OpenIDConnectClientBase {
    *   JSON response not containing the three *required* endpoints
    *   (authorization, token, userinfo).
    */
-  protected function autoDiscoverEndpoints(string $issuer_url = '') {
+  protected function autoDiscoverEndpoints(string $issuer_url = ''): array|false {
     static $results = [];
 
     if (empty($issuer_url)) {
       $issuer_url = $this->configuration['issuer_url'];
     }
 
-    if (!isset($results[$issuer_url])) {
-      $results[$issuer_url] = $this->autoDiscover->fetch($issuer_url);
-    }
+    $results[$issuer_url] ??= $this->autoDiscover->fetch($issuer_url);
 
     $result = $results[$issuer_url];
     if ($result && isset($result['authorization_endpoint']) && isset($result['token_endpoint']) && isset($result['userinfo_endpoint'])) {

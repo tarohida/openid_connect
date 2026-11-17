@@ -60,4 +60,16 @@ variables:
   OPT_IN_TEST_NEXT_MAJOR: 1
   OPT_IN_TEST_PREVIOUS_MINOR: 1
   OPT_IN_TEST_PREVIOUS_MAJOR: 1
+  # Run the Drupal 10 variant on every pipeline, not just on demand, so
+  # 11-only APIs are caught before they land.
+  _AUTORUN_PREVIOUS_MAJOR: 'all'
+  _PHPSTAN_LEVEL: 1
   _LENIENT_ALLOW_LIST: 'externalauth'
+
+# windows_aad (require-dev) needs lcobucci/jwt, which needs ext-sodium. Only
+# the ubuntu-apache images have sodium, and they start at PHP 8.3. Later
+# previous major jobs read both values from this job's build.env.
+composer (previous major):
+  variables:
+    PHP_VERSION: '8.3'
+    PHP_IMAGE_VARIANT: 'ubuntu-apache'

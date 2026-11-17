@@ -1,13 +1,13 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Drupal\openid_connect;
 
 use Drupal\Core\Url;
 
 /**
- * Creates and validates state tokens.
- *
- * @package Drupal\openid_connect
+ * Session service of the OpenID Connect module.
  */
 interface OpenIDConnectSessionInterface {
 

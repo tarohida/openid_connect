@@ -41,6 +41,7 @@ use Drupal\user\Entity\User;
 use Drupal\user\UserDataInterface;
 use Drupal\user\UserInterface;
 use GuzzleHttp\ClientInterface;
+use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\StreamInterface;
 use Psr\Log\InvalidArgumentException;
@@ -55,136 +56,100 @@ class OpenIDConnectTest extends UnitTestCase {
 
   /**
    * Mock of the config factory.
-   *
-   * @var \PHPUnit\Framework\MockObject\MockObject
    */
-  protected $configFactory;
+  protected ConfigFactoryInterface&MockObject $configFactory;
 
   /**
    * Mock of the external authmap service.
-   *
-   * @var \PHPUnit\Framework\MockObject\MockObject
    */
-  protected $authmap;
+  protected AuthmapInterface&MockObject $authmap;
 
   /**
    * Mock of the externalAuth service.
-   *
-   * @var \PHPUnit\Framework\MockObject\MockObject
    */
-  protected $externalAuth;
+  protected ExternalAuthInterface&MockObject $externalAuth;
 
   /**
    * Mock of the entity_type.manager service.
-   *
-   * @var \PHPUnit\Framework\MockObject\MockObject
    */
-  protected $entityTypeManager;
+  protected EntityTypeManagerInterface&MockObject $entityTypeManager;
 
   /**
    * Mock of the entity field manager service.
-   *
-   * @var \PHPUnit\Framework\MockObject\MockObject
    */
-  protected $entityFieldManager;
+  protected EntityFieldManagerInterface&MockObject $entityFieldManager;
 
   /**
    * Mock of the account_proxy service.
-   *
-   * @var \PHPUnit\Framework\MockObject\MockObject
    */
-  protected $currentUser;
+  protected AccountProxyInterface&MockObject $currentUser;
 
   /**
    * Mock of the user data interface.
-   *
-   * @var \PHPUnit\Framework\MockObject\MockObject
    */
-  protected $userData;
+  protected UserDataInterface&MockObject $userData;
 
   /**
    * Mock of the email validator.
-   *
-   * @var \PHPUnit\Framework\MockObject\MockObject
    */
-  protected $emailValidator;
+  protected EmailValidator&MockObject $emailValidator;
 
   /**
    * Mock of the messenger service.
-   *
-   * @var \PHPUnit\Framework\MockObject\MockObject
    */
-  protected $messenger;
+  protected MessengerInterface&MockObject $messenger;
 
   /**
    * Mock of the module handler service.
-   *
-   * @var \PHPUnit\Framework\MockObject\MockObject
    */
-  protected $moduleHandler;
+  protected ModuleHandler&MockObject $moduleHandler;
 
   /**
    * Mock of the logger interface.
-   *
-   * @var \PHPUnit\Framework\MockObject\MockObject
    */
-  protected $logger;
+  protected LoggerChannelFactoryInterface&MockObject $logger;
 
   /**
    * The OpenIDConnect class being tested.
    *
    * @var \Drupal\openid_connect\OpenIDConnect
    */
-  protected $openIdConnect;
+  protected OpenIDConnect $openIdConnect;
 
   /**
    * Mock of the userStorageInterface.
-   *
-   * @var \PHPUnit\Framework\MockObject\MockObject
    */
-  protected $userStorage;
+  protected EntityStorageInterface&MockObject $userStorage;
 
   /**
    * Mock of the open id connect logger.
-   *
-   * @var \PHPUnit\Framework\MockObject\MockObject
    */
-  protected $oidcLogger;
+  protected LoggerChannelInterface&MockObject $oidcLogger;
 
   /**
    * Mock of the FileSystemInterface.
-   *
-   * @var \PHPUnit\Framework\MockObject\MockObject
    */
-  protected $fileSystem;
+  protected FileSystemInterface&MockObject $fileSystem;
 
   /**
    * Mock of the OpenIDConnectSessionInterface.
-   *
-   * @var \PHPUnit\Framework\MockObject\MockObject
    */
-  protected $session;
+  protected OpenIDConnectSessionInterface&MockObject $session;
 
   /**
    * Mock of the file.repository service.
-   *
-   * @var \PHPUnit\Framework\MockObject\MockObject
    */
-  protected $fileRepository;
+  protected FileRepositoryInterface&MockObject $fileRepository;
 
   /**
    * Mock of the http_client service.
-   *
-   * @var \PHPUnit\Framework\MockObject\MockObject
    */
-  protected $httpClient;
+  protected ClientInterface&MockObject $httpClient;
 
   /**
    * Mock of the image.factory service.
-   *
-   * @var \PHPUnit\Framework\MockObject\MockObject
    */
-  protected $imageFactory;
+  protected ImageFactory&MockObject $imageFactory;
 
   /**
    * {@inheritdoc}
@@ -211,7 +176,7 @@ class OpenIDConnectTest extends UnitTestCase {
     $this->externalAuth = $this
       ->createMock(ExternalAuthInterface::class);
 
-    // @phpstan-ignore drupal.entityStoragePropertyAssignment
+    /** @phpstan-ignore drupal.entityStoragePropertyAssignment */
     $this->userStorage = $this
       ->createMock(EntityStorageInterface::class);
 
@@ -219,7 +184,7 @@ class OpenIDConnectTest extends UnitTestCase {
     $this->entityTypeManager = $this
       ->createMock(EntityTypeManagerInterface::class);
 
-    $this->entityTypeManager->expects($this->atLeastOnce())
+    $this->entityTypeManager->expects($this->any())
       ->method('getStorage')
       ->with('user')
       ->willReturn($this->userStorage);
@@ -633,12 +598,10 @@ class OpenIDConnectTest extends UnitTestCase {
 
           $this->moduleHandler->expects($this->any())
             ->method('invokeAll')
-            ->willReturnCallback(function ($parameter) use ($moduleHandlerResults) {
-              return match ($parameter) {
-                'openid_connect_pre_authorize' => $moduleHandlerResults,
-                'openid_connect_userinfo_save' => TRUE,
-                'openid_connect_post_authorize' => TRUE,
-              };
+            ->willReturnCallback(fn($parameter) => match ($parameter) {
+              'openid_connect_pre_authorize' => $moduleHandlerResults,
+              'openid_connect_userinfo_save' => TRUE,
+              'openid_connect_post_authorize' => TRUE,
             });
 
           if ($preAuthorize) {
@@ -818,7 +781,7 @@ class OpenIDConnectTest extends UnitTestCase {
       }
     }
 
-    $oidcMock = $this->getMockBuilder('\Drupal\openid_connect\OpenIDConnect')
+    $oidcMock = $this->getMockBuilder(OpenIDConnect::class)
       ->setConstructorArgs([
         $this->configFactory,
         $this->authmap,

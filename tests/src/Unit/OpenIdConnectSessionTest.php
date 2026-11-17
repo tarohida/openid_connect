@@ -15,6 +15,7 @@ use Drupal\Core\Routing\RequestContext;
 use Drupal\Core\Routing\UrlGeneratorInterface;
 use Drupal\openid_connect\OpenIDConnectSession;
 use Drupal\Tests\UnitTestCase;
+use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\HttpFoundation\Session\SessionInterface;
 
@@ -41,59 +42,43 @@ class OpenIdConnectSessionTest extends UnitTestCase {
 
   /**
    * A mock of the config.factory service.
-   *
-   * @var \PHPUnit\Framework\MockObject\MockObject
    */
-  protected $configFactory;
+  protected ConfigFactoryInterface&MockObject $configFactory;
 
   /**
    * A mock of the redirect.destination service.
-   *
-   * @var \PHPUnit\Framework\MockObject\MockObject
    */
-  protected $redirectDestination;
+  protected RedirectDestinationInterface&MockObject $redirectDestination;
 
   /**
    * A mock of the session service.
-   *
-   * @var \PHPUnit\Framework\MockObject\MockObject
    */
-  protected $session;
+  protected SessionInterface&MockObject $session;
 
   /**
    * A mock of the language manager service.
-   *
-   * @var \PHPUnit\Framework\MockObject\MockObject
    */
-  protected $languageManager;
+  protected LanguageManagerInterface&MockObject $languageManager;
 
   /**
    * Mock the url generator service.
-   *
-   * @var \PHPUnit\Framework\MockObject\MockObject
    */
-  protected $urlGenerator;
+  protected UrlGeneratorInterface&MockObject $urlGenerator;
 
   /**
    * Mock the logger.factory service.
-   *
-   * @var \PHPUnit\Framework\MockObject\MockObject
    */
-  protected $loggerFactory;
+  protected LoggerChannelFactoryInterface&MockObject $loggerFactory;
 
   /**
    * Mock logger channel returned by the logger factory.
-   *
-   * @var \PHPUnit\Framework\MockObject\MockObject
    */
-  protected $logger;
+  protected LoggerInterface&MockObject $logger;
 
   /**
    * Mock the router.request_context service.
-   *
-   * @var \PHPUnit\Framework\MockObject\MockObject
    */
-  protected $requestContext;
+  protected RequestContext&MockObject $requestContext;
 
   /**
    * {@inheritdoc}
@@ -173,7 +158,6 @@ class OpenIdConnectSessionTest extends UnitTestCase {
     // Call the retrieveDestination method.
     $reflection = new \ReflectionClass($session);
     $method = $reflection->getMethod('retrieveDestination');
-    $method->setAccessible(TRUE);
     $destination = $method->invoke($session);
 
     // Assert the destination matches our expectation.
@@ -237,7 +221,6 @@ class OpenIdConnectSessionTest extends UnitTestCase {
     // Call the retrieveDestination method.
     $reflection = new \ReflectionClass($session);
     $method = $reflection->getMethod('retrieveDestination');
-    $method->setAccessible(TRUE);
     $destination = $method->invoke($session);
 
     // Assert the destination matches our expectations.

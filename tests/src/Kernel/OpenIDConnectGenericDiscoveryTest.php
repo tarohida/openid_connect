@@ -79,7 +79,7 @@ class OpenIDConnectGenericDiscoveryTest extends KernelTestBase {
       /**
        * {@inheritdoc}
        */
-      public function fetch(string $base_url, string $path = '.well-known/openid-configuration') {
+      public function fetch(string $base_url, string $path = '.well-known/openid-configuration'): array|false {
         return $this->document;
       }
 

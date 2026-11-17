@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Drupal\Tests\openid_connect\Functional\Plugin\OpenIDConnectClient;
 
 use Drupal\Tests\BrowserTestBase;
+use Drupal\user\UserInterface;
 
 /**
  * Tests for the Generic OpenID Connect client.
@@ -40,7 +41,7 @@ class GenericClientTest extends BrowserTestBase {
    *
    * @var \Drupal\user\UserInterface
    */
-  protected $adminAccount;
+  protected UserInterface $adminAccount;
 
   /**
    * {@inheritdoc}
@@ -56,7 +57,7 @@ class GenericClientTest extends BrowserTestBase {
   /**
    * Tests the generic client.
    */
-  public function testGenericClient() {
+  public function testGenericClient(): void {
     $this->drupalLogin($this->adminAccount);
     $this->drupalGet('/admin/config/people/openid-connect');
     $this->assertSession()->statusCodeEquals(200);

@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Drupal\openid_connect;
 
 use Drupal\Component\Utility\UrlHelper;
@@ -19,34 +21,6 @@ use Symfony\Component\HttpFoundation\Session\SessionInterface;
 class OpenIDConnectSession implements OpenIDConnectSessionInterface {
 
   /**
-   * The config factory.
-   *
-   * @var \Drupal\Core\Config\ConfigFactoryInterface
-   */
-  protected $configFactory;
-
-  /**
-   * The redirect destination service.
-   *
-   * @var \Drupal\Core\Routing\RedirectDestinationInterface
-   */
-  protected $redirectDestination;
-
-  /**
-   * The session object.
-   *
-   * @var \Symfony\Component\HttpFoundation\Session\SessionInterface
-   */
-  protected $session;
-
-  /**
-   * The language manager.
-   *
-   * @var \Drupal\Core\Language\LanguageManagerInterface
-   */
-  protected $languageManager;
-
-  /**
    * The logger service.
    *
    * @var \Psr\Log\LoggerInterface
@@ -54,42 +28,30 @@ class OpenIDConnectSession implements OpenIDConnectSessionInterface {
   protected LoggerInterface $logger;
 
   /**
-   * The request context service.
-   *
-   * @var \Drupal\Core\Routing\RequestContext
-   */
-  protected RequestContext $requestContext;
-
-  /**
    * Construct an instance of the OpenID Connect session service.
    *
-   * @param \Drupal\Core\Config\ConfigFactoryInterface $config_factory
+   * @param \Drupal\Core\Config\ConfigFactoryInterface $configFactory
    *   The config factory.
-   * @param \Drupal\Core\Routing\RedirectDestinationInterface $redirect_destination
+   * @param \Drupal\Core\Routing\RedirectDestinationInterface $redirectDestination
    *   The redirect destination service.
    * @param \Symfony\Component\HttpFoundation\Session\SessionInterface $session
    *   The session object.
-   * @param \Drupal\Core\Language\LanguageManagerInterface $language_manager
+   * @param \Drupal\Core\Language\LanguageManagerInterface $languageManager
    *   The language manager service.
    * @param \Drupal\Core\Logger\LoggerChannelFactoryInterface $logger_factory
    *   The logger service.
-   * @param \Drupal\Core\Routing\RequestContext $request_context
+   * @param \Drupal\Core\Routing\RequestContext $requestContext
    *   The request context service.
    */
   public function __construct(
-    ConfigFactoryInterface $config_factory,
-    RedirectDestinationInterface $redirect_destination,
-    SessionInterface $session,
-    LanguageManagerInterface $language_manager,
+    protected ConfigFactoryInterface $configFactory,
+    protected RedirectDestinationInterface $redirectDestination,
+    protected SessionInterface $session,
+    protected LanguageManagerInterface $languageManager,
     LoggerChannelFactoryInterface $logger_factory,
-    RequestContext $request_context,
+    protected RequestContext $requestContext,
   ) {
-    $this->configFactory = $config_factory;
-    $this->redirectDestination = $redirect_destination;
-    $this->session = $session;
-    $this->languageManager = $language_manager;
     $this->logger = $logger_factory->get('openid_connect');
-    $this->requestContext = $request_context;
   }
 
   /**
@@ -202,7 +164,7 @@ class OpenIDConnectSession implements OpenIDConnectSessionInterface {
   /**
    * {@inheritdoc}
    */
-  public function saveDestination() {
+  public function saveDestination(): void {
     // If the current request includes a 'destination' query parameter we'll use
     // that in the redirection. Otherwise use the current request path and
     // query.
@@ -210,7 +172,7 @@ class OpenIDConnectSession implements OpenIDConnectSessionInterface {
     $langcode = $this->languageManager->getCurrentLanguage()->getId();
 
     // Don't redirect to user/login. In this case redirect to the user profile.
-    if (strpos($destination, ltrim(Url::fromRoute('user.login')->toString(), '/')) === 0) {
+    if (str_starts_with($destination, ltrim(Url::fromRoute('user.login')->toString(), '/'))) {
       $redirect_login = $this->configFactory->get('openid_connect.settings')->get('redirect_login');
       $destination = $redirect_login ?: 'user';
     }
@@ -226,7 +188,7 @@ class OpenIDConnectSession implements OpenIDConnectSessionInterface {
     try {
       $uri = Url::fromUserInput($target_link_uri);
     }
-    catch (\InvalidArgumentException $e) {
+    catch (\InvalidArgumentException) {
       // Invalid url, return.
       return;
     }
@@ -257,7 +219,7 @@ class OpenIDConnectSession implements OpenIDConnectSessionInterface {
   /**
    * {@inheritdoc}
    */
-  public function saveOp(string $op, ?int $uid = NULL) {
+  public function saveOp(string $op, ?int $uid = NULL): void {
     $this->session->set('openid_connect_op', $op);
     if (isset($uid)) {
       $this->session->set('openid_connect_uid', $uid);
@@ -278,7 +240,7 @@ class OpenIDConnectSession implements OpenIDConnectSessionInterface {
   /**
    * {@inheritdoc}
    */
-  public function saveIdToken(string $token) {
+  public function saveIdToken(string $token): void {
     $this->session->set('openid_connect_id', $token);
   }
 
@@ -296,7 +258,7 @@ class OpenIDConnectSession implements OpenIDConnectSessionInterface {
   /**
    * {@inheritdoc}
    */
-  public function saveAccessToken(string $token) {
+  public function saveAccessToken(string $token): void {
     $this->session->set('openid_connect_access', $token);
   }
 
@@ -314,7 +276,7 @@ class OpenIDConnectSession implements OpenIDConnectSessionInterface {
   /**
    * {@inheritdoc}
    */
-  public function saveRefreshToken(string $token) {
+  public function saveRefreshToken(string $token): void {
     $this->session->set('openid_connect_refresh', $token);
   }
 
@@ -332,7 +294,7 @@ class OpenIDConnectSession implements OpenIDConnectSessionInterface {
   /**
    * {@inheritdoc}
    */
-  public function saveExpireToken(int $timestamp) {
+  public function saveExpireToken(int $timestamp): void {
     $this->session->set('openid_connect_expire', $timestamp);
   }
 
@@ -350,7 +312,7 @@ class OpenIDConnectSession implements OpenIDConnectSessionInterface {
   /**
    * {@inheritdoc}
    */
-  public function saveStateToken(string $token) {
+  public function saveStateToken(string $token): void {
     $this->session->set('openid_connect_state', $token);
   }
 

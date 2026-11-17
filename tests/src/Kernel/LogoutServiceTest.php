@@ -7,8 +7,8 @@ namespace Drupal\Tests\openid_connect\Kernel;
 use Drupal\Core\Cache\CacheableResponseInterface;
 use Drupal\Core\Logger\RfcLogLevel;
 use Drupal\Core\Url;
-use Drupal\KernelTests\KernelTestBase;
 use Drupal\externalauth\AuthmapInterface;
+use Drupal\KernelTests\KernelTestBase;
 use Drupal\openid_connect\Http\EndSessionRedirectResponse;
 use Drupal\openid_connect\Service\LogoutService;
 use Drupal\Tests\openid_connect\Functional\OpenIdClientTestTrait;
@@ -348,8 +348,23 @@ class LogoutServiceTest extends KernelTestBase {
    * @covers ::getLogoutRedirectResponse
    */
   public function testDeprecatedLogoutRedirectResponse(): void {
+    // Collect deprecations with an error handler rather than
+    // expectDeprecation(), which is deprecated in drupal:11.4.0. Its
+    // replacement, expectUserDeprecationMessage(), needs PHPUnit 11, which
+    // Drupal 10 does not use. Switch to it once every supported core version
+    // runs PHPUnit 11, or remove this test with getLogoutRedirectResponse() in
+    // openid_connect:4.0.0. Other deprecations, such as the yaml_parser_class
+    // one Drupal 10 raises while rebuilding the container, go to the test
+    // runner's handler, so they are still reported.
     $deprecations = [];
-    set_error_handler(static function (int $level, string $message) use (&$deprecations): bool {
+    $previous = NULL;
+    $previous = set_error_handler(static function (int $level, string $message, string $file = '', int $line = 0) use (&$deprecations, &$previous): bool {
+      if (!str_starts_with($message, LogoutService::class . '::')) {
+        // Returning FALSE would skip the runner's handler and use PHP's own.
+        // PHP falls back only on FALSE; Symfony's handler returns NULL once it
+        // has handled the error.
+        return $previous !== NULL && $previous($level, $message, $file, $line) !== FALSE;
+      }
       $deprecations[] = $message;
       return TRUE;
     }, E_USER_DEPRECATED);

@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Drupal\openid_connect\Plugin\OpenIDConnectClient;
 
 use Drupal\Core\Form\FormStateInterface;
@@ -66,7 +68,7 @@ class OpenIDConnectOktaClient extends OpenIDConnectClientBase {
   /**
    * {@inheritdoc}
    */
-  public function submitConfigurationForm(array &$form, FormStateInterface $form_state) {
+  public function submitConfigurationForm(array &$form, FormStateInterface $form_state): void {
     $configuration = $form_state->getValues();
     // Ensure that the scopes are stored as an array.
     $this->setConfiguration(['scopes' => array_filter(explode(' ', $configuration['scopes']))]);

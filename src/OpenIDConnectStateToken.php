@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Drupal\openid_connect;
 
 use Drupal\Component\Utility\Crypt;
@@ -8,26 +10,13 @@ use Symfony\Component\DependencyInjection\ContainerInterface;
 
 /**
  * Creates and validates state tokens.
- *
- * @package Drupal\openid_connect
  */
 class OpenIDConnectStateToken implements OpenIDConnectStateTokenInterface, ContainerInjectionInterface {
 
   /**
-   * The OpenID Connect session service.
-   *
-   * @var \Drupal\openid_connect\OpenIDConnectSessionInterface
-   */
-  protected $session;
-
-  /**
    * Construct an instance of the OpenID Connect state token service.
-   *
-   * @param \Drupal\openid_connect\OpenIDConnectSessionInterface $session
-   *   The OpenID Connect session service.
    */
-  public function __construct(OpenIDConnectSessionInterface $session) {
-    $this->session = $session;
+  public function __construct(protected OpenIDConnectSessionInterface $session) {
   }
 
   /**

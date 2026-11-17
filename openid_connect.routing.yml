@@ -80,7 +80,7 @@ openid_connect.accounts_controller_index:
 openid_connect.login:
   path: '/user/login/openid_connect'
   defaults:
-    _controller: '\Drupal\openid_connect\Controller\OpenIDConnectLoginController::loginForm'
+    _form: '\Drupal\openid_connect\Form\OpenIDConnectLoginForm'
     _title: 'Log in via OpenID Connect'
   requirements:
     _user_is_logged_in: 'FALSE'

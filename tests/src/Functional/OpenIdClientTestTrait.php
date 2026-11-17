@@ -50,7 +50,7 @@ trait OpenIdClientTestTrait {
   /**
    * Retrieve a test client.
    *
-   * @return \Drupal\openid_connect\OpenIDConnectClientEntityInterface|null
+   * @return \Drupal\openid_connect\OpenIDConnectClientEntityInterface
    *   The test client.
    *
    * @throws \Drupal\Core\Entity\EntityStorageException

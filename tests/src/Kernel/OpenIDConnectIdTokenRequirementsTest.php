@@ -4,8 +4,11 @@ declare(strict_types=1);
 
 namespace Drupal\Tests\openid_connect\Kernel;
 
+use Drupal\Core\Extension\Requirement\RequirementSeverity;
 use Drupal\KernelTests\KernelTestBase;
+use Drupal\openid_connect\Hook\OpenIDConnectRequirements;
 use Drupal\openid_connect\OpenIDConnectIdTokenValidatorInterface;
+use Drupal\Tests\openid_connect\Traits\RequirementSeverityAssertionTrait;
 
 /**
  * Tests the id_token verification entries of the status report.
@@ -13,6 +16,8 @@ use Drupal\openid_connect\OpenIDConnectIdTokenValidatorInterface;
  * @group openid_connect
  */
 class OpenIDConnectIdTokenRequirementsTest extends KernelTestBase {
+
+  use RequirementSeverityAssertionTrait;
 
   /**
    * {@inheritdoc}
@@ -35,9 +40,6 @@ class OpenIDConnectIdTokenRequirementsTest extends KernelTestBase {
     $this->installSchema('externalauth', ['authmap']);
     $this->installConfig(['user', 'openid_connect']);
 
-    \Drupal::moduleHandler()->loadInclude('openid_connect', 'install');
-    // openid_connect_requirements() uses the REQUIREMENT_* constants.
-    require_once DRUPAL_ROOT . '/core/includes/install.inc';
   }
 
   /**
@@ -49,7 +51,7 @@ class OpenIDConnectIdTokenRequirementsTest extends KernelTestBase {
     $this->createClient('oauth_only', 'github', 'warn', FALSE);
     $this->createClient('disabled_client', 'generic', 'warn', FALSE, FALSE);
 
-    $requirements = openid_connect_requirements('runtime');
+    $requirements = $this->runtimeRequirements();
     $this->assertArrayNotHasKey('openid_connect_id_token_verification', $requirements);
     $this->assertArrayNotHasKey('openid_connect_jwt_library', $requirements);
   }
@@ -62,9 +64,9 @@ class OpenIDConnectIdTokenRequirementsTest extends KernelTestBase {
     $this->createClient('warn_incomplete', 'generic', 'warn', FALSE);
     $this->createClient('strict_incomplete', 'generic', 'strict', FALSE);
 
-    $requirement = openid_connect_requirements('runtime')['openid_connect_id_token_verification'] ?? NULL;
+    $requirement = $this->runtimeRequirements()['openid_connect_id_token_verification'] ?? NULL;
     $this->assertNotNull($requirement);
-    $this->assertSame(REQUIREMENT_WARNING, $requirement['severity']);
+    $this->assertRequirementSeverity('Warning', $requirement);
     $description = (string) $requirement['description'];
     $this->assertStringContainsString('warn_incomplete', $description);
     $this->assertStringContainsString('strict_incomplete', $description);
@@ -78,14 +80,14 @@ class OpenIDConnectIdTokenRequirementsTest extends KernelTestBase {
     $this->createClient('strict_client', 'generic', 'strict', TRUE);
     $this->createClient('oauth_only', 'github', 'warn', FALSE);
     $this->createClient('inactive_client', 'generic', 'warn', TRUE, FALSE);
-    $this->assertArrayNotHasKey('openid_connect_id_token_not_enforced', openid_connect_requirements('runtime'));
+    $this->assertArrayNotHasKey('openid_connect_id_token_not_enforced', $this->runtimeRequirements());
 
     $this->createClient('warn_client', 'generic', 'warn', TRUE);
     $this->createClient('disabled_client', 'generic', 'disabled', TRUE);
 
-    $requirement = openid_connect_requirements('runtime')['openid_connect_id_token_not_enforced'] ?? NULL;
+    $requirement = $this->runtimeRequirements()['openid_connect_id_token_not_enforced'] ?? NULL;
     $this->assertNotNull($requirement);
-    $this->assertSame(REQUIREMENT_WARNING, $requirement['severity']);
+    $this->assertRequirementSeverity('Warning', $requirement);
     $description = (string) $requirement['description'];
     $this->assertStringContainsString('warn_client', $description);
     $this->assertStringContainsString('disabled_client', $description);
@@ -99,12 +101,12 @@ class OpenIDConnectIdTokenRequirementsTest extends KernelTestBase {
    */
   public function testMismatchedIssuerIsReported(): void {
     $this->createClient('matching', 'generic', 'warn', TRUE, TRUE, 'https://idp.example.com/');
-    $this->assertArrayNotHasKey('openid_connect_id_token_issuer_mismatch', openid_connect_requirements('runtime'));
+    $this->assertArrayNotHasKey('openid_connect_id_token_issuer_mismatch', $this->runtimeRequirements());
 
     $this->createClient('mismatched', 'generic', 'warn', TRUE, TRUE, 'https://other.example.com');
-    $requirement = openid_connect_requirements('runtime')['openid_connect_id_token_issuer_mismatch'] ?? NULL;
+    $requirement = $this->runtimeRequirements()['openid_connect_id_token_issuer_mismatch'] ?? NULL;
     $this->assertNotNull($requirement);
-    $this->assertSame(REQUIREMENT_WARNING, $requirement['severity']);
+    $this->assertRequirementSeverity('Warning', $requirement);
     $description = (string) $requirement['description'];
     $this->assertStringContainsString('mismatched', $description);
     $this->assertStringNotContainsString('matching,', $description);
@@ -135,13 +137,66 @@ class OpenIDConnectIdTokenRequirementsTest extends KernelTestBase {
 
     // No verifying client: nothing to report.
     $this->createClient('disabled_policy', 'generic', 'disabled', TRUE);
-    $this->assertArrayNotHasKey('openid_connect_jwt_library', openid_connect_requirements('runtime'));
+    $this->assertArrayNotHasKey('openid_connect_jwt_library', $this->runtimeRequirements());
 
     // One verifying client: the missing library is an error.
     $this->createClient('configured', 'generic', 'warn', TRUE);
-    $requirement = openid_connect_requirements('runtime')['openid_connect_jwt_library'] ?? NULL;
+    $requirement = $this->runtimeRequirements()['openid_connect_jwt_library'] ?? NULL;
     $this->assertNotNull($requirement);
-    $this->assertSame(REQUIREMENT_ERROR, $requirement['severity']);
+    $this->assertRequirementSeverity('Error', $requirement);
+  }
+
+  /**
+   * Core discovers the requirements hook and invokes it for the status report.
+   *
+   * This collects the requirements the way SystemManager::listRequirements()
+   * does, so it fails if core does not find the hook implementation.
+   */
+  public function testCoreInvokesRequirementsHook(): void {
+    $this->createClient('incomplete', 'generic', 'warn', FALSE);
+
+    $module_handler = $this->container->get('module_handler');
+    $module_handler->loadInclude('openid_connect', 'install');
+    $legacy_requirements = $module_handler->invokeAll('requirements', ['runtime']);
+    $runtime_requirements = enum_exists(RequirementSeverity::class) ? $module_handler->invokeAll('runtime_requirements') : [];
+
+    $requirement = array_merge($legacy_requirements, $runtime_requirements)['openid_connect_id_token_verification'] ?? NULL;
+    $this->assertNotNull($requirement);
+    $this->assertRequirementSeverity('Warning', $requirement);
+
+    if (enum_exists(RequirementSeverity::class)) {
+      // Drupal 11.2+ reports it through hook_runtime_requirements().
+      $this->assertArrayHasKey('openid_connect_id_token_verification', $runtime_requirements);
+    }
+    if (version_compare(\Drupal::VERSION, '11.3', '>=')) {
+      // Drupal 11.3+ skips the #[LegacyRequirementsHook] procedural hook.
+      $this->assertArrayNotHasKey('openid_connect_id_token_verification', $legacy_requirements);
+    }
+  }
+
+  /**
+   * The legacy hook_requirements() shim delegates to the hook class.
+   *
+   * Core versions before 11.3 only call the procedural hook.
+   */
+  public function testLegacyRequirementsHook(): void {
+    $this->createClient('incomplete', 'generic', 'warn', FALSE);
+    \Drupal::moduleHandler()->loadInclude('openid_connect', 'install');
+
+    $this->assertEquals($this->runtimeRequirements(), openid_connect_requirements('runtime'));
+    $this->assertArrayHasKey('openid_connect_id_token_verification', openid_connect_requirements('runtime'));
+    $this->assertSame([], openid_connect_requirements('install'));
+    $this->assertSame([], openid_connect_requirements('update'));
+  }
+
+  /**
+   * Returns the runtime requirements reported by the module.
+   *
+   * @return array
+   *   The requirements, keyed by requirement name.
+   */
+  protected function runtimeRequirements(): array {
+    return $this->container->get(OpenIDConnectRequirements::class)->runtimeRequirements();
   }
 
   /**

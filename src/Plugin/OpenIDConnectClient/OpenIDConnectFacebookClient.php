@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Drupal\openid_connect\Plugin\OpenIDConnectClient;
 
 use Drupal\Component\Serialization\Json;
@@ -22,18 +24,18 @@ class OpenIDConnectFacebookClient extends OpenIDConnectClientBase {
   /**
    * Facebook API versions.
    *
-   * @var array
+   * @var list<string>
    */
-  protected $versions = [
+  protected array $versions = [
     'v2.12', 'v2.11', 'v2.10', 'v2.9', 'v2.8', 'v2.7', 'v2.6', 'v2.5', 'v2.4', 'v2.3',
   ];
 
   /**
    * Facebook fields.
    *
-   * @var array
+   * @var list<string>
    */
-  protected $fields = [
+  protected array $fields = [
     'id', 'name', 'email', 'first_name', 'last_name', 'gender', 'locale', 'timezone', 'picture.height(500)',
   ];
 

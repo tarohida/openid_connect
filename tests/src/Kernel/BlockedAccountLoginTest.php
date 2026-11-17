@@ -192,7 +192,7 @@ class BlockedAccountLoginTest extends KernelTestBase {
    *   The messages.
    */
   protected function getMessages(string $type): array {
-    return array_map('strval', $this->container->get('messenger')->messagesByType($type));
+    return array_map(strval(...), $this->container->get('messenger')->messagesByType($type));
   }
 
 }

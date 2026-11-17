@@ -6,9 +6,10 @@ services:
   openid_connect.openid_connect:
     class: Drupal\openid_connect\OpenIDConnect
     arguments:
-      # Wire arguments manually until externalauth provides autowiring aliases.
+      # Wire externalauth explicitly, so OpenidConnectServiceProvider can replace
+      # these references during an upgrade from 1.x. Remove in 4.0.0.
       $authmap: '@externalauth.authmap'
-      $external_auth: '@externalauth.externalauth'
+      $externalAuth: '@externalauth.externalauth'
   Drupal\openid_connect\OpenIDConnect: '@openid_connect.openid_connect'
 
   plugin.manager.openid_connect_client:
@@ -57,7 +58,7 @@ services:
 
   Drupal\openid_connect\Service\LogoutService:
     arguments:
-      # Wire arguments manually until externalauth provides autowiring aliases.
+      # See openid_connect.openid_connect.
       $authmap: '@externalauth.authmap'
 
   Drupal\openid_connect\Service\LogoutStateToken: ~
@@ -74,3 +75,11 @@ services:
     class: Drupal\openid_connect\ParamConverter\OpenIDConnectEntityConverter
     tags:
       - { name: paramconverter }
+
+  Drupal\openid_connect\Hook\OpenIDConnectHooks: ~
+  Drupal\openid_connect\Hook\OpenIDConnectUserHooks:
+    arguments:
+      # See openid_connect.openid_connect.
+      $authmap: '@externalauth.authmap'
+  Drupal\openid_connect\Hook\OpenIDConnectFormAlterHooks: ~
+  Drupal\openid_connect\Hook\OpenIDConnectRequirements: ~

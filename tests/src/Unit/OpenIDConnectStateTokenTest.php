@@ -7,6 +7,7 @@ namespace Drupal\Tests\openid_connect\Unit;
 use Drupal\openid_connect\OpenIDConnectSessionInterface;
 use Drupal\openid_connect\OpenIDConnectStateToken;
 use Drupal\Tests\UnitTestCase;
+use PHPUnit\Framework\MockObject\MockObject;
 
 /**
  * Test the OpenIDConnectStateToken class.
@@ -21,21 +22,19 @@ class OpenIDConnectStateTokenTest extends UnitTestCase {
    *
    * @var \Drupal\openid_connect\OpenIDConnectStateToken
    */
-  protected $stateTokenService;
+  protected OpenIDConnectStateToken $stateTokenService;
 
   /**
    * A mock of the openid_connect.session service.
-   *
-   * @var \PHPUnit\Framework\MockObject\MockObject
    */
-  protected $session;
+  protected OpenIDConnectSessionInterface&MockObject $session;
 
   /**
    * The state token created for these tests.
    *
    * @var string
    */
-  protected $stateToken;
+  protected string $stateToken;
 
   /**
    * {@inheritDoc}

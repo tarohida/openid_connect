@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Drupal\openid_connect;
 
 use Drupal\Component\Serialization\Json;
@@ -8,6 +10,7 @@ use Drupal\Component\Utility\UrlHelper;
 use Drupal\Core\Config\ConfigFactoryInterface;
 use Drupal\Core\Entity\EntityFieldManagerInterface;
 use Drupal\Core\Entity\EntityStorageException;
+use Drupal\Core\Entity\EntityStorageInterface;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drupal\Core\Extension\ModuleHandlerInterface;
 use Drupal\Core\File\FileExists;
@@ -15,6 +18,7 @@ use Drupal\Core\File\FileSystemInterface;
 use Drupal\Core\Image\ImageFactory;
 use Drupal\Core\Image\ImageInterface;
 use Drupal\Core\Logger\LoggerChannelFactoryInterface;
+use Drupal\Core\Logger\LoggerChannelInterface;
 use Drupal\Core\Messenger\MessengerInterface;
 use Drupal\Core\Session\AccountInterface;
 use Drupal\Core\Session\AccountProxyInterface;
@@ -39,116 +43,18 @@ class OpenIDConnect {
   use StringTranslationTrait;
 
   /**
-   * The config factory.
-   *
-   * @var \Drupal\Core\Config\ConfigFactoryInterface
-   */
-  protected $configFactory;
-
-  /**
-   * The external authmap service.
-   *
-   * @var \Drupal\externalauth\AuthmapInterface
-   */
-  protected $authmap;
-
-  /**
-   * The external auth.
-   *
-   * @var \Drupal\externalauth\ExternalAuthInterface
-   */
-  protected $externalAuth;
-
-  /**
-   * The entity field manager.
-   *
-   * @var \Drupal\Core\Entity\EntityFieldManagerInterface
-   */
-  protected $entityFieldManager;
-
-  /**
-   * The current user.
-   *
-   * @var \Drupal\Core\Session\AccountProxyInterface
-   */
-  protected $currentUser;
-
-  /**
-   * The user data service.
-   *
-   * @var \Drupal\user\UserDataInterface
-   */
-  protected $userData;
-
-  /**
    * The User entity storage.
    *
    * @var \Drupal\Core\Entity\EntityStorageInterface
    */
-  protected $userStorage;
-
-  /**
-   * The Messenger service.
-   *
-   * @var \Drupal\Core\Messenger\MessengerInterface
-   */
-  protected $messenger;
-
-  /**
-   * The module handler.
-   *
-   * @var \Drupal\Core\Extension\ModuleHandlerInterface
-   */
-  protected $moduleHandler;
-
-  /**
-   * The email validator service.
-   *
-   * @var \Drupal\Component\Utility\EmailValidatorInterface
-   */
-  protected $emailValidator;
+  protected EntityStorageInterface $userStorage;
 
   /**
    * The OpenID Connect logger channel.
    *
    * @var \Drupal\Core\Logger\LoggerChannelInterface
    */
-  protected $logger;
-
-  /**
-   * File system.
-   *
-   * @var \Drupal\Core\File\FileSystemInterface
-   */
-  private $fileSystem;
-
-  /**
-   * The OpenID Connect session service.
-   *
-   * @var \Drupal\openid_connect\OpenIDConnectSessionInterface
-   */
-  protected $session;
-
-  /**
-   * The file.repository service.
-   *
-   * @var \Drupal\file\FileRepositoryInterface
-   */
-  protected $fileRepository;
-
-  /**
-   * The HTTP client.
-   *
-   * @var \GuzzleHttp\ClientInterface
-   */
-  protected $httpClient;
-
-  /**
-   * The image factory service.
-   *
-   * @var \Drupal\Core\Image\ImageFactory
-   */
-  protected $imageFactory;
+  protected LoggerChannelInterface $logger;
 
   /**
    * Whether the last completeAuthorization() call failed on a blocked account.
@@ -158,34 +64,27 @@ class OpenIDConnect {
   protected bool $authorizationAccountBlocked = FALSE;
 
   /**
-   * The id_token validator.
-   *
-   * @var \Drupal\openid_connect\OpenIDConnectIdTokenValidatorInterface|null
-   */
-  protected $idTokenValidator;
-
-  /**
    * Construct an instance of the OpenID Connect service.
    *
-   * @param \Drupal\Core\Config\ConfigFactoryInterface $config_factory
+   * @param \Drupal\Core\Config\ConfigFactoryInterface $configFactory
    *   The config factory.
    * @param \Drupal\externalauth\AuthmapInterface $authmap
    *   The external authmap service.
-   * @param \Drupal\externalauth\ExternalAuthInterface $external_auth
+   * @param \Drupal\externalauth\ExternalAuthInterface $externalAuth
    *   The external auth service.
-   * @param \Drupal\Core\Entity\EntityTypeManagerInterface $entity_type_manager
+   * @param \Drupal\Core\Entity\EntityTypeManagerInterface $entityTypeManager
    *   The entity manager.
-   * @param \Drupal\Core\Entity\EntityFieldManagerInterface $entity_field_manager
+   * @param \Drupal\Core\Entity\EntityFieldManagerInterface $entityFieldManager
    *   The entity field manager.
-   * @param \Drupal\Core\Session\AccountProxyInterface $current_user
+   * @param \Drupal\Core\Session\AccountProxyInterface $currentUser
    *   Account proxy for the currently logged-in user.
-   * @param \Drupal\user\UserDataInterface $user_data
+   * @param \Drupal\user\UserDataInterface $userData
    *   The user data service.
-   * @param \Drupal\Component\Utility\EmailValidatorInterface $email_validator
+   * @param \Drupal\Component\Utility\EmailValidatorInterface $emailValidator
    *   The email validator service.
    * @param \Drupal\Core\Messenger\MessengerInterface $messenger
    *   The messenger service.
-   * @param \Drupal\Core\Extension\ModuleHandlerInterface $module_handler
+   * @param \Drupal\Core\Extension\ModuleHandlerInterface $moduleHandler
    *   The module handler.
    * @param \Drupal\Core\Logger\LoggerChannelFactoryInterface $logger
    *   A logger channel factory instance.
@@ -198,7 +97,7 @@ class OpenIDConnect {
    * @param \GuzzleHttp\ClientInterface $httpClient
    *   The HTTP client.
    * @param \Drupal\Core\Image\ImageFactory $imageFactory
-   *   The image.factory service.
+   *   The image factory service.
    * @param \Drupal\openid_connect\OpenIDConnectIdTokenValidatorInterface|null $idTokenValidator
    *   The id_token validator. Omitting it is deprecated.
    *
@@ -206,46 +105,31 @@ class OpenIDConnect {
    * @throws \Drupal\Component\Plugin\Exception\PluginNotFoundException
    */
   public function __construct(
-    ConfigFactoryInterface $config_factory,
-    AuthmapInterface $authmap,
-    ExternalAuthInterface $external_auth,
-    EntityTypeManagerInterface $entity_type_manager,
-    EntityFieldManagerInterface $entity_field_manager,
-    AccountProxyInterface $current_user,
-    UserDataInterface $user_data,
-    EmailValidatorInterface $email_validator,
-    MessengerInterface $messenger,
-    ModuleHandlerInterface $module_handler,
+    protected ConfigFactoryInterface $configFactory,
+    protected AuthmapInterface $authmap,
+    protected ExternalAuthInterface $externalAuth,
+    protected EntityTypeManagerInterface $entityTypeManager,
+    protected EntityFieldManagerInterface $entityFieldManager,
+    protected AccountProxyInterface $currentUser,
+    protected UserDataInterface $userData,
+    protected EmailValidatorInterface $emailValidator,
+    protected MessengerInterface $messenger,
+    protected ModuleHandlerInterface $moduleHandler,
     LoggerChannelFactoryInterface $logger,
-    FileSystemInterface $fileSystem,
-    OpenIDConnectSessionInterface $session,
-    FileRepositoryInterface $fileRepository,
-    ClientInterface $httpClient,
-    ImageFactory $imageFactory,
-    ?OpenIDConnectIdTokenValidatorInterface $idTokenValidator = NULL,
+    private readonly FileSystemInterface $fileSystem,
+    protected OpenIDConnectSessionInterface $session,
+    protected FileRepositoryInterface $fileRepository,
+    protected ClientInterface $httpClient,
+    protected ImageFactory $imageFactory,
+    protected ?OpenIDConnectIdTokenValidatorInterface $idTokenValidator = NULL,
   ) {
-    $this->configFactory = $config_factory;
-    $this->authmap = $authmap;
-    $this->externalAuth = $external_auth;
     // Keep the storage handle as a property. Calling getStorage() at each call
     // site instead would require removing the protected $userStorage property,
     // which is a BC break for subclasses of this non-final service. Revisit in
     // a major release.
     // @phpstan-ignore drupal.entityStoragePropertyAssignment
-    $this->userStorage = $entity_type_manager->getStorage('user');
-    $this->entityFieldManager = $entity_field_manager;
-    $this->currentUser = $current_user;
-    $this->userData = $user_data;
-    $this->emailValidator = $email_validator;
-    $this->messenger = $messenger;
-    $this->moduleHandler = $module_handler;
+    $this->userStorage = $entityTypeManager->getStorage('user');
     $this->logger = $logger->get('openid_connect');
-    $this->fileSystem = $fileSystem;
-    $this->session = $session;
-    $this->fileRepository = $fileRepository;
-    $this->httpClient = $httpClient;
-    $this->imageFactory = $imageFactory;
-    $this->idTokenValidator = $idTokenValidator;
   }
 
   /**
@@ -309,10 +193,10 @@ class OpenIDConnect {
    * @param \Drupal\openid_connect\Oidc\Response\TokenResponse $response
    *   The client and the tokens it returned.
    *
-   * @return array|bool
+   * @return array|false
    *   Context array or FALSE if an error was raised.
    */
-  protected function buildContext(TokenResponse $response) {
+  protected function buildContext(TokenResponse $response): array|false {
     $plugin = $response->client->getPlugin();
 
     // Verify the id_token signature and standard claims BEFORE any of its
@@ -332,7 +216,7 @@ class OpenIDConnect {
       ?? (isset($response->tokens['id_token']) ? (is_string($response->tokens['id_token']) ? $this->parseToken($response->tokens['id_token']) : $response->tokens['id_token']) : NULL);
     $access_data = isset($response->tokens['access_token']) ? (is_string($response->tokens['access_token']) ? $this->parseToken($response->tokens['access_token']) : $response->tokens['access_token']) : NULL;
     if ($plugin->usesUserInfo()) {
-      $userinfo = $plugin->retrieveUserInfo($response->tokens['access_token']) ?? [];
+      $userinfo = $plugin->retrieveUserInfo((string) $response->tokens['access_token']) ?? [];
 
       // OIDC Core 5.3.2: when the userinfo "sub" differs from the id_token
       // "sub", the userinfo response must not be used. Check this before any
@@ -382,7 +266,7 @@ class OpenIDConnect {
     }
     else {
       // No sub in $user_data, set it from $userinfo if it exists.
-      $sub = (isset($userinfo['sub'])) ? $userinfo['sub'] : FALSE;
+      $sub = $userinfo['sub'] ?? FALSE;
     }
 
     if (empty($sub)) {
@@ -391,7 +275,7 @@ class OpenIDConnect {
     }
 
     /** @var \Drupal\user\UserInterface|bool $account */
-    $account = $this->externalAuth->load($sub, 'openid_connect.' . $provider);
+    $account = $this->externalAuth->load((string) $sub, 'openid_connect.' . $provider);
     $context = [
       'tokens' => $response->tokens,
       'plugin_id' => $provider,
@@ -490,7 +374,7 @@ class OpenIDConnect {
    *   when the login may proceed but no validated claims are available;
    *   FALSE when the login must be denied.
    */
-  protected function validateIdToken(TokenResponse $response, ?IdTokenVerificationPolicy $policy) {
+  protected function validateIdToken(TokenResponse $response, ?IdTokenVerificationPolicy $policy): array|bool {
     // The nonce is single use, even when the policy skips the check.
     $nonce = $this->session->retrieveNonce();
     if ($policy === NULL || $policy === IdTokenVerificationPolicy::Disabled) {
@@ -613,7 +497,7 @@ class OpenIDConnect {
         $connect_existing_users = $this->configFactory->get('openid_connect.settings')->get('connect_existing_users');
         if ($connect_existing_users) {
           // Connect existing user account with this sub.
-          if (!$this->linkAccount($account, $context['sub'], $client)) {
+          if (!$this->linkAccount($account, (string) $context['sub'], $client)) {
             return FALSE;
           }
         }
@@ -642,9 +526,9 @@ class OpenIDConnect {
         // approves it, if the register settings require approval.
         $needs_approval = $register === UserInterface::REGISTER_VISITORS_ADMINISTRATIVE_APPROVAL;
         try {
-          $account = $this->createUser($context['sub'], $context['userinfo'], $client->id(), $needs_approval ? 0 : 1);
+          $account = $this->createUser((string) $context['sub'], $context['userinfo'], $client->id(), $needs_approval ? 0 : 1);
         }
-        catch (\RuntimeException $e) {
+        catch (\RuntimeException) {
           $this->messenger->addError($this->t('Account registration failed. The email address may already be in use or is invalid.'));
           return FALSE;
         }
@@ -678,7 +562,7 @@ class OpenIDConnect {
       return FALSE;
     }
 
-    $this->externalAuth->userLoginFinalize($account, $context['sub'], 'openid_connect.' . $client->id());
+    $this->externalAuth->userLoginFinalize($account, (string) $context['sub'], 'openid_connect.' . $client->id());
     // Record the client used for this login. The logout service uses it to
     // find the provider session to end.
     $this->session->saveClientName($client->id());
@@ -686,10 +570,10 @@ class OpenIDConnect {
       $this->session->saveIdToken($tokens['id_token']);
     }
     if (isset($tokens['access_token'])) {
-      $this->session->saveAccessToken($tokens['access_token']);
+      $this->session->saveAccessToken((string) $tokens['access_token']);
     }
     if (isset($tokens['refresh_token'])) {
-      $this->session->saveRefreshToken($tokens['refresh_token']);
+      $this->session->saveRefreshToken((string) $tokens['refresh_token']);
     }
     if (isset($tokens['expire'])) {
       $this->session->saveExpireToken($tokens['expire']);
@@ -747,7 +631,7 @@ class OpenIDConnect {
       /** @var \Drupal\user\UserInterface $account */
       $account = $this->userStorage->load($this->currentUser->id());
       if ($account) {
-        if (!$this->linkAccount($account, $context['sub'], $client)) {
+        if (!$this->linkAccount($account, (string) $context['sub'], $client)) {
           return FALSE;
         }
       }
@@ -899,8 +783,8 @@ class OpenIDConnect {
     $name = 'oidc_' . $client_name . '_' . md5($sub);
     $candidates = ['preferred_username', 'name'];
     foreach ($candidates as $candidate) {
-      if (!empty($userinfo[$candidate])) {
-        $name = trim($userinfo[$candidate]);
+      if (!empty($userinfo[$candidate]) && is_scalar($userinfo[$candidate])) {
+        $name = trim((string) $userinfo[$candidate]);
         break;
       }
     }
@@ -1074,7 +958,7 @@ class OpenIDConnect {
       $account->save();
       return TRUE;
     }
-    catch (EntityStorageException $e) {
+    catch (EntityStorageException) {
       return FALSE;
     }
   }
@@ -1121,7 +1005,7 @@ class OpenIDConnect {
    * @return array|string
    *   The parsed JWT token or the original string.
    */
-  protected function parseToken(string $token) {
+  protected function parseToken(string $token): array|string {
     $parts = explode('.', $token, 3);
     if (count($parts) === 3) {
       $decoded = Json::decode(base64_decode(str_replace(['-', '_'], ['+', '/'], $parts[1])));

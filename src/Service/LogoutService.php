@@ -198,7 +198,7 @@ class LogoutService {
       return NULL;
     }
 
-    return Url::fromUri(sprintf('internal:/%s', ltrim($redirectLogout, '/')), ['language' => $this->languageManager->getCurrentLanguage()]);
+    return Url::fromUri(sprintf('internal:/%s', ltrim((string) $redirectLogout, '/')), ['language' => $this->languageManager->getCurrentLanguage()]);
   }
 
   /**
@@ -319,7 +319,7 @@ class LogoutService {
     }
 
     // Remove the 'openid_connect.' prefix to get the client ID.
-    $client_name = substr($mapped_providers[0], strlen('openid_connect.'));
+    $client_name = substr((string) $mapped_providers[0], strlen('openid_connect.'));
     return $this->entityTypeManager
       ->getStorage('openid_connect_client')
       ->load($client_name);

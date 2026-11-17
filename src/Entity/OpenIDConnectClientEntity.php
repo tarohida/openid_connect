@@ -1,11 +1,15 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Drupal\openid_connect\Entity;
 
 use Drupal\Core\Config\Entity\ConfigEntityBase;
+use Drupal\externalauth\AuthmapInterface;
 use Drupal\openid_connect\OpenIDConnectClientEntityInterface;
 use Drupal\openid_connect\Plugin\OpenIDConnectClientCollection;
 use Drupal\openid_connect\Plugin\OpenIDConnectClientInterface;
+use Drupal\openid_connect\Plugin\OpenIDConnectClientManager;
 
 /**
  * Defines the OpenID Connect client entity.
@@ -47,52 +51,50 @@ class OpenIDConnectClientEntity extends ConfigEntityBase implements OpenIDConnec
 
   /**
    * The OpenID Connect client ID.
-   *
-   * @var string
    */
-  public $id;
+  public ?string $id;
 
   /**
    * The OpenID Connect client label.
    *
    * @var string
    */
-  public $label;
+  public string $label;
 
   /**
    * The plugin instance ID.
    *
    * @var string
    */
-  protected $plugin;
+  protected string $plugin;
 
   /**
    * The plugin instance settings.
    *
    * @var array
    */
-  protected $settings = [];
+  protected array $settings = [];
 
   /**
    * The OpenID Connect plugin manager.
    *
    * @var \Drupal\openid_connect\Plugin\OpenIDConnectClientManager
    */
-  protected $pluginManager;
+  protected OpenIDConnectClientManager $pluginManager;
 
   /**
    * The external authmap service.
    *
    * @var \Drupal\externalauth\AuthmapInterface
    */
-  protected $authmap;
+  protected AuthmapInterface $authmap;
 
   /**
    * The plugin collection that holds the openid_connect_client for this entity.
    *
    * @var \Drupal\openid_connect\Plugin\OpenIDConnectClientCollection
    */
-  protected $pluginCollection;
+  protected ?OpenIDConnectClientCollection $pluginCollection = NULL;
 
   /**
    * {@inheritdoc}
@@ -145,7 +147,7 @@ class OpenIDConnectClientEntity extends ConfigEntityBase implements OpenIDConnec
   /**
    * {@inheritdoc}
    */
-  public function delete() {
+  public function delete(): void {
     // Delete all entries in the authmap for this client.
     $this->authmap->deleteProvider('open_connect.' . $this->id());
 
