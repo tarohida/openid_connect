@@ -5,7 +5,13 @@ declare(strict_types=1);
 namespace Drupal\openid_connect\Entity;
 
 use Drupal\Core\Config\Entity\ConfigEntityBase;
+use Drupal\Core\Entity\Attribute\ConfigEntityType;
+use Drupal\Core\StringTranslation\TranslatableMarkup;
 use Drupal\externalauth\AuthmapInterface;
+use Drupal\openid_connect\Controller\OpenIDConnectClientListBuilder;
+use Drupal\openid_connect\Form\OpenIDConnectClientAddForm;
+use Drupal\openid_connect\Form\OpenIDConnectClientDeleteForm;
+use Drupal\openid_connect\Form\OpenIDConnectClientEditForm;
 use Drupal\openid_connect\OpenIDConnectClientEntityInterface;
 use Drupal\openid_connect\Plugin\OpenIDConnectClientCollection;
 use Drupal\openid_connect\Plugin\OpenIDConnectClientInterface;
@@ -46,7 +52,45 @@ use Drupal\openid_connect\Plugin\OpenIDConnectClientManager;
  *     "settings",
  *   }
  * )
+ *
+ * The annotation is kept for Drupal 10, which discovers entity types by
+ * annotation only. Drupal 11.1 and later use the attribute and ignore the
+ * annotation.
+ *
+ * @todo Remove the annotation once the minimum core version is 11.1.
  */
+#[ConfigEntityType(
+  id: 'openid_connect_client',
+  label: new TranslatableMarkup('OpenID Connect client'),
+  config_prefix: 'client',
+  entity_keys: [
+    'id' => 'id',
+    'label' => 'label',
+    'status' => 'status',
+  ],
+  handlers: [
+    'list_builder' => OpenIDConnectClientListBuilder::class,
+    'form' => [
+      'add' => OpenIDConnectClientAddForm::class,
+      'edit' => OpenIDConnectClientEditForm::class,
+      'delete' => OpenIDConnectClientDeleteForm::class,
+    ],
+  ],
+  links: [
+    'edit-form' => '/admin/config/people/openid-connect/{openid_connect_client}/edit',
+    'delete-form' => '/admin/config/people/openid-connect/{openid_connect_client}/delete',
+    'enable' => '/admin/config/people/openid-connect/{openid_connect_client}/enable',
+    'disable' => '/admin/config/people/openid-connect/{openid_connect_client}/disable',
+    'collection' => '/admin/config/people/openid-connect',
+  ],
+  admin_permission: 'administer openid connect clients',
+  config_export: [
+    'id',
+    'label',
+    'plugin',
+    'settings',
+  ],
+)]
 class OpenIDConnectClientEntity extends ConfigEntityBase implements OpenIDConnectClientEntityInterface {
 
   /**

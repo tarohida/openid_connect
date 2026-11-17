@@ -1,0 +1,7 @@
+name: 'OpenID Connect Test Annotation'
+type: module
+description: 'Provides a client plugin defined with the legacy annotation.'
+package: Testing
+hidden: TRUE
+dependencies:
+  - openid_connect:openid_connect

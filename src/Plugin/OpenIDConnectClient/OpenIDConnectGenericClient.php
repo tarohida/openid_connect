@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Drupal\openid_connect\Plugin\OpenIDConnectClient;
 
 use Drupal\Core\Form\FormStateInterface;
+use Drupal\Core\StringTranslation\TranslatableMarkup;
+use Drupal\openid_connect\Attribute\OpenIDConnectClient;
 use Drupal\openid_connect\IdTokenVerificationPolicy;
 use Drupal\openid_connect\Plugin\OpenIDConnectClientBase;
 
@@ -13,12 +15,11 @@ use Drupal\openid_connect\Plugin\OpenIDConnectClientBase;
  *
  * Used primarily to login to Drupal sites powered by oauth2_server or PHP
  * sites powered by oauth2-server-php.
- *
- * @OpenIDConnectClient(
- *   id = "generic",
- *   label = @Translation("Generic OAuth 2.0")
- * )
  */
+#[OpenIDConnectClient(
+  id: 'generic',
+  label: new TranslatableMarkup('Generic OAuth 2.0'),
+)]
 class OpenIDConnectGenericClient extends OpenIDConnectClientBase {
 
   /**

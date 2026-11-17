@@ -7,7 +7,7 @@ namespace Drupal\openid_connect\Plugin;
 use Drupal\Core\Cache\CacheBackendInterface;
 use Drupal\Core\Extension\ModuleHandlerInterface;
 use Drupal\Core\Plugin\DefaultPluginManager;
-use Drupal\openid_connect\Annotation\OpenIDConnectClient;
+use Drupal\openid_connect\Attribute\OpenIDConnectClient;
 
 /**
  * Provides the OpenID Connect client plugin manager.
@@ -31,7 +31,8 @@ class OpenIDConnectClientManager extends DefaultPluginManager {
       $namespaces,
       $module_handler,
       OpenIDConnectClientInterface::class,
-      OpenIDConnectClient::class
+      OpenIDConnectClient::class,
+      'Drupal\openid_connect\Annotation\OpenIDConnectClient'
     );
 
     $this->alterInfo('openid_connect_client_info');

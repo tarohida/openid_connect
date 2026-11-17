@@ -1,0 +1,7 @@
+name: 'OpenID Connect Test Attribute'
+type: module
+description: 'Provides client plugins that use optional attribute parameters.'
+package: Testing
+hidden: TRUE
+dependencies:
+  - openid_connect:openid_connect

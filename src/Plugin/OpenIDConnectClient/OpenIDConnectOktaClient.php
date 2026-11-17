@@ -5,18 +5,19 @@ declare(strict_types=1);
 namespace Drupal\openid_connect\Plugin\OpenIDConnectClient;
 
 use Drupal\Core\Form\FormStateInterface;
+use Drupal\Core\StringTranslation\TranslatableMarkup;
+use Drupal\openid_connect\Attribute\OpenIDConnectClient;
 use Drupal\openid_connect\Plugin\OpenIDConnectClientBase;
 
 /**
  * Okta OpenID Connect client.
  *
  * Implements OpenID Connect Client plugin for Okta.
- *
- * @OpenIDConnectClient(
- *   id = "okta",
- *   label = @Translation("Okta")
- * )
  */
+#[OpenIDConnectClient(
+  id: 'okta',
+  label: new TranslatableMarkup('Okta'),
+)]
 class OpenIDConnectOktaClient extends OpenIDConnectClientBase {
 
   /**

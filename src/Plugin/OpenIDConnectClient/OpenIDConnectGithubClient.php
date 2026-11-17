@@ -6,6 +6,8 @@ namespace Drupal\openid_connect\Plugin\OpenIDConnectClient;
 
 use Drupal\Component\Serialization\Json;
 use Drupal\Core\Form\FormStateInterface;
+use Drupal\Core\StringTranslation\TranslatableMarkup;
+use Drupal\openid_connect\Attribute\OpenIDConnectClient;
 use Drupal\openid_connect\Plugin\OpenIDConnectClientBase;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -13,12 +15,11 @@ use Symfony\Component\HttpFoundation\Response;
  * GitHub OpenID Connect client.
  *
  * Implements OpenID Connect Client plugin for GitHub.
- *
- * @OpenIDConnectClient(
- *   id = "github",
- *   label = @Translation("GitHub")
- * )
  */
+#[OpenIDConnectClient(
+  id: 'github',
+  label: new TranslatableMarkup('GitHub'),
+)]
 class OpenIDConnectGithubClient extends OpenIDConnectClientBase {
 
   /**

@@ -130,7 +130,9 @@ abstract class OpenIDConnectClientBase extends PluginBase implements OpenIDConne
    * {@inheritdoc}
    */
   public function getLabel() : string {
-    return (string) $this->pluginDefinition['label'];
+    // The label is optional in the plugin attribute and annotation.
+    // Default to the plugin id if not set.
+    return (string) ($this->pluginDefinition['label'] ?? $this->getPluginId());
   }
 
   /**
