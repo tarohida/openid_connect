@@ -34,7 +34,9 @@
 
 declare(strict_types=1);
 
+use Drupal\externalauth\Exception\ExternalAuthRegisterException;
 use Drupal\openid_connect\Entity\OpenIDConnectClientEntity;
+use Drupal\user\Entity\User;
 use Drupal\user\UserInterface;
 
 /**
@@ -117,6 +119,49 @@ function openid_connect_test_hooks_openid_connect_post_authorize(UserInterface $
     'is_new' => $context['is_new'] ?? NULL,
   ];
   $state->set('openid_connect_test_hooks.post_authorize.data', $data);
+
+  if ($state->get('openid_connect_test_hooks.post_authorize_link', FALSE)) {
+    _openid_connect_test_hooks_link_account($account, $context);
+  }
+}
+
+/**
+ * Links an account to the remote "sub", as documented for sites.
+ *
+ * This is the example of hook_openid_connect_post_authorize() in
+ * openid_connect.api.php. Keep both in sync.
+ *
+ * @param \Drupal\user\UserInterface $account
+ *   The authorized account.
+ * @param array $context
+ *   The context passed to hook_openid_connect_post_authorize().
+ */
+function _openid_connect_test_hooks_link_account(UserInterface $account, array $context): void {
+  if ($account->isBlocked()
+    || (empty($context['id_token_verified']) && isset($context['id_token_policy']))) {
+    return;
+  }
+
+  $provider = 'openid_connect.' . $context['plugin_id'];
+  $sub = (string) $context['sub'];
+  /** @var \Drupal\externalauth\AuthmapInterface $authmap */
+  $authmap = \Drupal::service('externalauth.authmap');
+
+  if ($authmap->getUid($sub, $provider) !== FALSE
+    || $authmap->get((int) $account->id(), $provider) !== FALSE) {
+    return;
+  }
+
+  try {
+    \Drupal::service('externalauth.externalauth')
+      ->linkExistingAccount($sub, $provider, $account);
+  }
+  catch (ExternalAuthRegisterException $e) {
+    \Drupal::logger('openid_connect_test_hooks')->error('Could not link user @uid: @message', [
+      '@uid' => $account->id(),
+      '@message' => $e->getMessage(),
+    ]);
+  }
 }
 
 /**
@@ -147,13 +192,22 @@ function openid_connect_test_hooks_user_login(UserInterface $account): void {
  * When the state key `openid_connect_test_hooks.deny_unverified` is TRUE,
  * denies logins whose id_token was not verified, as documented in
  * hook_openid_connect_pre_authorize().
+ *
+ * When the state key `openid_connect_test_hooks.pre_authorize_uid` holds a user
+ * ID, returns that account so the login uses it instead of the account mapped
+ * to the "sub", as documented in hook_openid_connect_pre_authorize().
  */
-function openid_connect_test_hooks_openid_connect_pre_authorize($account, array $context): bool {
+function openid_connect_test_hooks_openid_connect_pre_authorize($account, array $context): bool|UserInterface {
   _openid_connect_test_hooks_record_id_token_context('pre_authorize', $context);
-  if (!\Drupal::state()->get('openid_connect_test_hooks.deny_unverified', FALSE)) {
-    return TRUE;
+  $state = \Drupal::state();
+  if ($state->get('openid_connect_test_hooks.deny_unverified', FALSE)) {
+    return !empty($context['id_token_verified']) || !isset($context['id_token_policy']);
   }
-  return !empty($context['id_token_verified']) || !isset($context['id_token_policy']);
+  $uid = $state->get('openid_connect_test_hooks.pre_authorize_uid');
+  if ($uid !== NULL) {
+    return User::load($uid) ?? FALSE;
+  }
+  return TRUE;
 }
 
 /**

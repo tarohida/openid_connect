@@ -824,7 +824,7 @@ class OpenIDConnect {
    *   - tokens:         An array of tokens.
    *   - user_data:      An array of user and session data.
    *   - userinfo:       An array of user information.
-   *   - plugin_id:      The plugin identifier.
+   *   - plugin_id:      The ID of the client entity.
    *   - sub:            The remote user identifier.
    *   - id_token_verified: Whether the id_token was verified.
    *   - id_token_policy:   The client's id_token verification policy.
