@@ -66,10 +66,31 @@ function hook_openid_connect_client_info_alter(array &$client_info) {
  * identity provider with the Drupal user account.
  *
  * A popular use for this hook is to prevent properties from being mapped for
- * certain identity providers.
+ * certain identity providers, or to allow mapping a property that is ignored
+ * by default, such as the username ('name').
+ *
+ * The hook is invoked in two places. To map a claim to a property that is
+ * ignored by default, remove the property from the list in both:
+ * - The settings form, with an empty $context. Only properties that are not
+ *   ignored get a field in the "User claims mapping" section.
+ * - Saving user information after authorization, with the full $context. A
+ *   property that is not ignored is updated if a claim is mapped to it. This
+ *   happens for new accounts, for existing accounts connected by email on
+ *   their first login, and on every login when "Save user claims on every
+ *   login" is enabled.
+ *
+ * Mapped values are copied to the account without further validation. For
+ * example, a username that is already used by another account makes saving
+ * the account fail, so none of the mapped properties are stored. The email
+ * address ('mail') is the exception: an address that is already used by
+ * another account is skipped and a warning is logged, and the other mapped
+ * properties are still stored.
  *
  * @param array $properties_to_skip
- *   An array of of properties to skip.
+ *   A list of the names of the user properties to skip, for example
+ *   ['uid', 'uuid', 'name', ...]. The array is not keyed by property name,
+ *   so remove a property by its value, for example with array_diff(), and add
+ *   one by appending it.
  * @param array $context
  *   An empty array for the OpenID Connect settings form, or an associative
  *   array with context information, if the hook is invoked during user
@@ -77,7 +98,8 @@ function hook_openid_connect_client_info_alter(array &$client_info) {
  *   - tokens:         An array of tokens.
  *   - user_data:      An array of user and session data from the ID token.
  *   - userinfo:       An array of user information from the userinfo endpoint.
- *   - plugin_id:      The ID of the client entity.
+ *   - plugin_id:      The ID of the OpenID Connect client entity, for example
+ *     'my_client'. This is not the ID of the client plugin.
  *   - sub:            The remote user identifier.
  *   - id_token_verified: Whether the id_token was verified. See
  *     hook_openid_connect_pre_authorize().
@@ -86,10 +108,14 @@ function hook_openid_connect_client_info_alter(array &$client_info) {
  * @ingroup openid_connect_api
  */
 function hook_openid_connect_user_properties_ignore_alter(array &$properties_to_skip, array $context) {
-  // Allow to map the username to a property from the provider.
-  if ($context['plugin_id'] == 'generic') {
-    unset($properties_to_skip['name']);
+  // Allow a claim to be mapped to the username, but only update it for users
+  // of the 'my_client' client. The settings form passes an empty $context.
+  if (empty($context) || ($context['plugin_id'] ?? NULL) === 'my_client') {
+    $properties_to_skip = array_diff($properties_to_skip, ['name']);
   }
+
+  // Never map a claim to a custom field.
+  $properties_to_skip[] = 'field_internal_notes';
 }
 
 /**

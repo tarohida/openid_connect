@@ -45,10 +45,24 @@ use Drupal\user\UserInterface;
  * When the state key `openid_connect_test_hooks.unignore_mail` is TRUE,
  * removes 'mail' from the ignored-properties list so that saveUserinfo() will
  * attempt to update the user's email address.
+ *
+ * When the state key `openid_connect_test_hooks.documented_properties_ignore`
+ * is TRUE, records the list the hook receives in
+ * `openid_connect_test_hooks.documented_properties_ignore.received` and runs
+ * the example implementation from openid_connect.api.php, so tests exercise
+ * the documented code itself.
  */
 function openid_connect_test_hooks_openid_connect_user_properties_ignore_alter(array &$properties_ignore, array $context): void {
   _openid_connect_test_hooks_record_id_token_context('user_properties_ignore_alter', $context);
-  if (!\Drupal::state()->get('openid_connect_test_hooks.unignore_mail', FALSE)) {
+  $state = \Drupal::state();
+  if ($state->get('openid_connect_test_hooks.documented_properties_ignore', FALSE)) {
+    $state->set('openid_connect_test_hooks.documented_properties_ignore.received', $properties_ignore);
+    require_once \Drupal::service('extension.list.module')->getPath('openid_connect') . '/openid_connect.api.php';
+    // PHPStan does not load openid_connect.api.php, which is required above.
+    // @phpstan-ignore function.notFound
+    hook_openid_connect_user_properties_ignore_alter($properties_ignore, $context);
+  }
+  if (!$state->get('openid_connect_test_hooks.unignore_mail', FALSE)) {
     return;
   }
   $properties_ignore = array_diff($properties_ignore, ['mail']);
