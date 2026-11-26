@@ -80,6 +80,28 @@ client secret which are necessary credentials for authenticating with an OAuth2
 server.
 
 
+### Registration per client
+
+Each client has an **Allow new user registration** checkbox, enabled by default.
+Disable it to prevent that client from creating new Drupal accounts, while
+allowing previously connected accounts to log in and logged-in users to connect
+their accounts. This restriction also applies when the global **Override
+registration settings** option is enabled.
+
+For example, a site can allow registration through one provider and offer a
+second provider only as an additional login method. Users first register through
+the first provider, then connect the second provider from their account.
+
+This setting does not change **Automatically connect existing users**. If that
+option is enabled, an existing account can still be connected by matching its
+email address. Leave it disabled to require users to log in before connecting
+an additional provider. Enabling registration for a client does not bypass the
+site-wide registration or administrator approval settings.
+
+Existing clients retain their previous behavior. After running database updates,
+export configuration to include the new `allow_registration` property.
+
+
 ## Troubleshooting
 
 A standard Drupal block is available to sign in with the login providers for

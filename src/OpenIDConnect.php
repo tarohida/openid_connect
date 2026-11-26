@@ -389,6 +389,16 @@ class OpenIDConnect {
       }
 
       if (empty($account)) {
+        // Restrict account creation without preventing existing accounts from
+        // logging in or being connected. Missing settings preserve the previous
+        // behavior, including after importing an older configuration export.
+        if (!($client->get('allow_registration') ?? TRUE)) {
+          $this->messenger->addError($this->t('New account registration is not allowed through %client. Log in to an existing account to connect it to this provider.', [
+            '%client' => $client->label(),
+          ]));
+          return FALSE;
+        }
+
         switch ($register) {
           case UserInterface::REGISTER_ADMINISTRATORS_ONLY:
             // Deny user registration.

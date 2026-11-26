@@ -39,6 +39,7 @@ use Drupal\openid_connect\Plugin\OpenIDConnectClientInterface;
  *     "id",
  *     "label",
  *     "plugin",
+ *     "allow_registration",
  *     "settings",
  *   }
  * )
@@ -65,6 +66,16 @@ class OpenIDConnectClientEntity extends ConfigEntityBase implements OpenIDConnec
    * @var string
    */
   protected $plugin;
+
+  /**
+   * Whether this client may create new Drupal user accounts.
+   *
+   * The site-wide registration settings still apply when this is TRUE.
+   * Defaults to TRUE to preserve the behavior of existing clients.
+   *
+   * @var bool
+   */
+  protected bool $allow_registration = TRUE;
 
   /**
    * The plugin instance settings.

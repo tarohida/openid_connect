@@ -1,0 +1,14 @@
+<?php
+
+/**
+ * @file
+ * Test hooks for the per-client registration policy backport.
+ */
+
+/**
+ * Implements hook_openid_connect_pre_authorize().
+ */
+function openid_connect_registration_test_openid_connect_pre_authorize($account, array $context) {
+  $uid = \Drupal::state()->get('openid_connect_registration_test.pre_authorize_uid');
+  return $uid ? \Drupal::entityTypeManager()->getStorage('user')->load($uid) : TRUE;
+}
