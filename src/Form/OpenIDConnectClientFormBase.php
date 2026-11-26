@@ -84,6 +84,13 @@ abstract class OpenIDConnectClientFormBase extends EntityForm {
       '#disabled' => !$entity->isNew(),
     ];
 
+    $form['allow_registration'] = [
+      '#type' => 'checkbox',
+      '#title' => $this->t('Allow new user registration'),
+      '#description' => $this->t('When disabled, this client can only log in or connect existing Drupal accounts. When enabled, the site-wide registration settings and the OpenID Connect registration override still apply.'),
+      '#default_value' => $entity->get('allow_registration') ?? TRUE,
+    ];
+
     $plugin = $entity->getPlugin();
     $form['settings'] = [];
     $subform_state = SubformState::createForSubform($form['settings'], $form, $form_state);

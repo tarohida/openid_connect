@@ -55,6 +55,9 @@ openid_connect.client.*:
     plugin:
       type: string
       label: 'OpenID Connect client plugin ID'
+    allow_registration:
+      type: boolean
+      label: 'Allow new user registration'
     settings:
       type: openid_connect.client.plugin.[%parent.plugin]
 
